@@ -23,7 +23,7 @@ namespace NeonSiege
         // ---------------------------------------------------------------- 布置
         public static void Dress(Arena arena)
         {
-            V25Hud.Ensure(); V26Hud.Ensure();
+            V25Hud.Ensure(); V26Hud.Ensure(); V27Hud.Ensure();
             if (arena == null) return;
             // 恢复 2 个回血炉（V22 地图重构时注释掉了；现在按"贴墙 + 不压别的交互物"重新找位置）
             int heal = 0;

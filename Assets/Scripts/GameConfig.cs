@@ -162,7 +162,7 @@ namespace NeonSiege
             new HeroSpec {
                 role = Role.Ember, name = "焚芯", duty = "爆破", model = "Women_Soldier", gltf = "Swat", tint = new Color(1f, .3f, .2f),
                 weapon = new WeaponSpec { id = "FS-12", name = "饺子蒸笼", category = "霰弹枪 · 一把饺子", model = "Shotgun_1", model2 = "FS12",
-                    bodyDamage = 7, pellets = 8, rpm = 75, fullRange = 8, falloffRange = 20, minFalloff = .25f, magazine = 6, reload = 2.6f,
+                    bodyDamage = 10, pellets = 8, rpm = 80, fullRange = 9, falloffRange = 20,   /* V27：7 / 75 / 8 → 10 / 80 / 9（10 场只有 5 杀，近身要 3–4 枪）*/ minFalloff = .25f, magazine = 6, reload = 2.6f,
                     hipSpread = 5.5f, adsSpread = 3.8f, bloomPerShot = 0, maxBloom = 0, recoil = 3.2f, automatic = false,
                     bulletSpeed = 150, sight = "reddot", muzzleDevice = "brake", laser = true, sound = "gun_shotgun", soundPitch = 1f, strengths = "近身威胁强；中距散布显著" },
                 skill = new SkillSpec { name = "定向爆破", foodName = "点火纸杯蛋糕", foodPurpose = "扔出插着烟花蜡烛的纸杯蛋糕，清掉威化墙 / 布丁盾，把人逼出点位", foodRule = "抛物线扔出并粘住；0.9 s 引信滋滋声 + 红圈预警后炸开，原地留下 5 s 焦糖火", foodCounter = "听到滋滋声立刻撤出红圈；躲到不可破坏的掩体后", foodNumbers = "预警 0.9 s · 最高 65 伤害 · 焦糖火 5 s · 对掩体 ×2 · 2 次充能 / 24 s", foodHowTo = "按住 F 显示抛物线，松开 F 扔出点火纸杯蛋糕",

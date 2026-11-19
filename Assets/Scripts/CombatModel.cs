@@ -145,6 +145,7 @@ namespace NeonSiege
                     w.drawTime = draw; w.weight = kg; w.dropScale = drop; w.wallPen = wall; w.hDrift = hDrift; w.hRandom = hRand; w.vRamp = vRamp; w.reload = tac;
                 }
             }
+            // V27：FS-12 穿透 2 → 3（配合伤害 10 / 射速 80 / 满伤 9 m：9 m 内中 75% 弹丸也两枪击杀 0.75 s，12 m 外 3 枪起）
             // V24：SMG-7 腿 .85 → .72、AR-9 腿 .75 → .68 —— 以前打 3 级甲的胸和打腿杀人发数一样（7 / 7、5 / 5），现在 7 / 8、5 / 6（打胸更划算）
             //  id       穿透 头    腿    开镜  冲刺转开火 战术换弹 空仓换弹 拔枪 重量  下坠 穿墙  横摆 随机 上跳递增
             W("P-9",    2, 1.8f, .8f,  .14f, .12f, 1.3f, 1.6f, .35f, 1.2f, .4f, .1f,  .25f, .15f, .1f);
@@ -152,7 +153,7 @@ namespace NeonSiege
             W("AR-9",   4, 1.8f, .68f, .26f, .20f, 1.9f, 2.4f, .55f, 3.6f, .3f, .3f,  .35f, .18f, .35f);
             W("LMG-2",  4, 1.7f, .75f, .40f, .32f, 3.0f, 3.8f, .80f, 7.5f, .3f, .45f, .55f, .25f, .3f);
             W("DMR-3",  5, 2.2f, .7f,  .35f, .30f, 2.2f, 2.8f, .65f, 4.8f, .2f, .5f,  .15f, .1f,  0f);
-            W("FS-12",  2, 1.4f, .8f,  .24f, .20f, 2.4f, 3.0f, .55f, 3.4f, .8f, 0f,   .2f,  .2f,  0f);
+            W("FS-12",  3, 1.4f, .8f,  .24f, .20f, 2.4f, 3.0f, .55f, 3.4f, .8f, 0f,   .2f,  .2f,  0f);
             W("BR-5",   3, 1.9f, .75f, .28f, .22f, 1.9f, 2.4f, .55f, 3.4f, .3f, .25f, .25f, .12f, .2f);
             // 干员护甲 / 头盔等级（铁幕重甲，夜鸦、幻频轻装）
             void H(Role r, int armor, int helmet) { var h = Config.Hero(r); h.armorClass = armor; h.helmetClass = helmet; }

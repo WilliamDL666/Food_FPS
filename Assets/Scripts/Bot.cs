@@ -85,7 +85,14 @@ namespace NeonSiege
             if (Time.time >= thinkAt) { thinkAt = Time.time + .15f; Perceive(); }
             bool visible = target != null && target.alive && CanSee(target);
 
-            if (visible && !f.bombBusy) Engage();
+            if (FleeBomb(out Vector3 safe))   // V27：炸弹快爆 / 来不及拆 → 跑出爆炸范围（10 场 42 人被炸死，占 13%）
+            {
+                if (visible) Engage();   // 边跑边打：先按交战逻辑瞄准开火，再把移动换成往外跑
+                MoveAlong(safe, true);
+                if (!visible) AimToward(NextCorner(safe) + Vector3.up * 1.4f, 240f, false);
+                f.botUse = false;
+            }
+            else if (visible && !f.bombBusy) Engage();
             else
             {
                 if (target != null && !target.alive) target = null;
@@ -94,6 +101,41 @@ namespace NeonSiege
             if (Time.time >= skillAt) { skillAt = Time.time + .4f; ThinkSkill(visible); TryGrenade(visible); ThinkLean(visible); if (ToonAssets.Available && visible && f.Food.UltReady && Random.value < .4f) f.Food.TryUlt(); }
             if (target != null && visible && Vector3.Distance(target.transform.position, f.transform.position) < 1.7f) f.Melee();
             StuckCheck();
+        }
+
+        // V27：炸弹快爆时跑开。攻方：剩 ≤ FleeAttackerAt 秒就撤；守方：走过去 + 拆完（已拆的进度算上）赶不上就撤，正在拆且赶得上的继续拆
+        public const float FleeAttackerAt = 5f, FleeMargin = 4f, FleeRunSpeed = 5f;
+        public static int Flees;
+        bool fleeing;
+        bool FleeBomb(out Vector3 safe)
+        {
+            safe = Vector3.zero; var m = Match.I;
+            if (Match.Mode != GameMode.Bomb || !m.Planted || m.phase != Phase.Live) { fleeing = false; return false; }
+            Vector3 pos = f.transform.position; float d = FlatDist(m.bombPos, pos), R = Config.BombBlastRadius + FleeMargin;
+            if (d > R) { fleeing = false; return false; }
+            bool go;
+            if (Attacker)
+            {
+                // 对面正在拆、而且拆得完 → 不撤，留下来打断（第一版 10 场：攻方提早撤，拆除 25 → 34 回合，胜率 38% → 34%）
+                bool stoppable = m.defuser != null && m.defuser.alive && m.defuser.bombBusy && Config.DefuseTime - m.defuseProgress < m.bombTimer;
+                go = m.bombTimer <= FleeAttackerAt && !stoppable;
+            }
+            else
+            {
+                float done = m.defuser == f && f.bombBusy ? m.defuseProgress : 0f;
+                float need = Config.DefuseTime - done + Mathf.Max(0, d - Config.DefuseRange) / FleeRunSpeed + .5f;
+                go = need > m.bombTimer;
+            }
+            if (!go) { fleeing = false; return false; }
+            if (!fleeing) { fleeing = true; Flees++; if (m.autoplay) Debug.Log("NEON_V27FLEE r" + m.round + " " + f.Hero.name + " att=" + Attacker + " t=" + m.bombTimer.ToString("0.0") + " d=" + d.ToString("0")); }
+            Vector3 away = pos - m.bombPos; away.y = 0; if (away.sqrMagnitude < .01f) away = Vector3.forward; away.Normalize();
+            // 往外找一个导航上的点（正后方不行就左右偏一点）
+            foreach (float a in new[] { 0f, 35f, -35f, 70f, -70f, 110f, -110f })
+            {
+                Vector3 c = m.bombPos + Quaternion.Euler(0, a, 0) * away * (R + 2f);
+                if (NavMesh.SamplePosition(c, out NavMeshHit h, 3f, NavMesh.AllAreas) && FlatDist(h.position, m.bombPos) > R) { safe = h.position; return true; }
+            }
+            safe = m.bombPos + away * (R + 2f); return true;
         }
 
         void NewRound()
