@@ -15,7 +15,7 @@ import numpy as np
 from mathutils import Vector, Matrix
 
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-GUNS = ('SMG7', 'DMR3', 'LMG2')
+GUNS = ('SMG7', 'DMR3', 'LMG2', 'AR9', 'FS12', 'BR5', 'P9')   # V28：后 4 把加 Mag / Hop / Lid / Slide / Nozzle
 R = math.radians
 
 
@@ -286,6 +286,67 @@ def lmg2(root, body):
     return {'Spin': '%d faces, axis x=%.4f z=%.4f, %d rolls' % (n, ax, az, len(rolls))}
 
 
+# ------------------------------------------------------------------ V28：另外 4 把枪的可动件（换弹 / 开火动画用）
+#   Mag    弹匣：换弹时沿本地 -Y（Unity）掉出再插回 → 轴心在弹匣顶部中心
+#   Hop    AR9 爆米花机顶棚：每枪跳一下
+#   Lid    FS12 蒸笼盖：铰链在后沿，绕 X 轴翻开（换弹时大开）
+#   Slide  P9 套筒：每枪后坐，空仓挂机
+#   Nozzle BR5 裱花嘴：每枪拧一下
+# 拆走的面会在机身上露洞，每处补一块深色堵头（藏在零件里面，零件移开才看得到）。
+def light(c): return min(c) > .62                                   # 奶油 / 米白
+def plug(name, lo, hi, root, col=(0.18, 0.12, 0.10)):
+    return rbox(name, lo, hi, mat('plug_' + name, col, rough=.6), root, bevel=.002)
+
+def ar9(root, body):
+    out = {}
+    # 弹匣（爆米花透明弹匣，略前倾）：机匣下方 y∈[-.205,-.13]
+    m, n = separate(body, lambda p, c, vs: -.207 < p.y < -.128 and p.z < .012 and abs(p.x) < .034, 'Mag')
+    top = max(v.z for v in verts_world(m)); out['Mag'] = n
+    ys = [v.y for v in verts_world(m) if v.z > top - .01]; origin_to(m, ((0), (min(ys) + max(ys)) / 2, top))
+    plug('MagWell', (-.017, min(ys) + .003, top - .004), (.017, max(ys) - .003, top + .001), root)
+    # 顶棚（红白条纹 + 顶钮）
+    h, n = separate(body, lambda p, c, vs: -.18 < p.y < -.04 and p.z > .158, 'Hop'); out['Hop'] = n
+    hv = verts_world(h); origin_to(h, (0, (min(v.y for v in hv) + max(v.y for v in hv)) / 2, min(v.z for v in hv)))
+    return out
+
+def fs12(root, body):
+    out = {}
+    # 蒸笼盖：机身顶部往上、偏后（排除露出来的饺子）
+    l, n = separate(body, lambda p, c, vs: p.z > .096 and p.y > -.1 and min(c) < .55, 'Lid'); out['Lid'] = n
+    lv = verts_world(l); back = max(lv, key=lambda v: v.y)
+    origin_to(l, (0, back.y - .004, min(v.z for v in lv if v.y > back.y - .02)))
+    # 下方蒸笼抽屉 = 弹匣
+    # 抽屉从机身左侧（-X）伸出来，里面装着饺子：抽屉本体 + 机身外侧露出来的饺子一起拆（换弹时往左拉出）
+    m, n = separate(body, lambda p, c, vs: -.173 < p.y < -.069 and abs(p.x) < .075 and (p.z < .019 or (light(c) and p.z < .05 and p.x < -.03)) and not (max(c) < .35), 'Mag'); out['Mag'] = n
+    mv = verts_world(m); top = max(v.z for v in mv)
+    origin_to(m, (0, (min(v.y for v in mv) + max(v.y for v in mv)) / 2, top))
+    plug('MagWell', (-.045, min(v.y for v in mv) + .006, top - .004), (.045, max(v.y for v in mv) - .006, top + .001), root)
+    return out
+
+def br5(root, body):
+    out = {}
+    m, n = separate(body, lambda p, c, vs: -.148 < p.y < -.087 and p.z < -.009, 'Mag'); out['Mag'] = n
+    mv = verts_world(m); top = max(v.z for v in mv)
+    origin_to(m, (0, (min(v.y for v in mv) + max(v.y for v in mv)) / 2, top))
+    plug('MagWell', (-.016, min(v.y for v in mv) + .004, top - .004), (.016, max(v.y for v in mv) - .004, top + .001), root)
+    z, n = separate(body, lambda p, c, vs: p.y < -.232, 'Nozzle'); out['Nozzle'] = n
+    zv = verts_world(z); ax = bbox_mid([v for v in zv])
+    origin_to(z, (ax.x, max(v.y for v in zv), ax.z))
+    return out
+
+def p9(root, body):
+    out = {}
+    s, n = separate(body, lambda p, c, vs: p.y > -.106 and (p.z > .128 or (p.z > .103 and light(c))), 'Slide'); out['Slide'] = n
+    sv = verts_world(s); lo_z = min(v.z for v in sv)
+    origin_to(s, (0, max(v.y for v in sv), lo_z))
+    plug('SlideBed', (-.02, min(v.y for v in sv) + .004, lo_z - .002), (.02, max(v.y for v in sv) - .006, lo_z + .006), root, col=(0.35, 0.33, 0.32))
+    m, n = separate(body, lambda p, c, vs: p.y > -.04 and (p.z < -.03 or (p.z < -.017 and not light(c))), 'Mag'); out['Mag'] = n
+    mv = verts_world(m); top = max(v.z for v in mv)
+    origin_to(m, (0, (min(v.y for v in mv) + max(v.y for v in mv)) / 2, top))
+    plug('MagWell', (-.018, min(v.y for v in mv) + .004, top - .004), (.018, max(v.y for v in mv) - .004, top + .001), root)
+    return out
+
+
 # ------------------------------------------------------------------ GLB plumbing
 def read_glb(path):
     d = open(path, 'rb').read()
@@ -332,12 +393,12 @@ def process(name, src, dst):
     bpy.ops.wm.read_factory_settings(use_empty=True); _mats.clear()
     bpy.ops.import_scene.gltf(filepath=src)
     names = {o.name for o in bpy.data.objects}
-    if {'TeaLevel', 'Spin', 'Haw0'} & names:
+    if {'TeaLevel', 'Spin', 'Haw0', 'Mag', 'Slide', 'Lid'} & names:
         print('SKIP', name, '(already has movable parts; use --src <pristine dir> to rebuild)'); return
     root = bpy.data.objects['AnimRoot']; body = bpy.data.objects[name + '_Body']
     keep = {n: bpy.data.objects[n].matrix_world.translation.copy() for n in ('Muzzle', 'Grip')}
     bb0 = [round(x, 4) for x in bbox_all()]
-    info = {'SMG7': smg7, 'DMR3': dmr3, 'LMG2': lmg2}[name](root, body)
+    info = {'SMG7': smg7, 'DMR3': dmr3, 'LMG2': lmg2, 'AR9': ar9, 'FS12': fs12, 'BR5': br5, 'P9': p9}[name](root, body)
     strip_suffix()
     for n, p in keep.items(): assert (bpy.data.objects[n].matrix_world.translation - p).length < 1e-6, n
     bb1 = [round(x, 4) for x in bbox_all()]

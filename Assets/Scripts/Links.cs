@@ -387,8 +387,8 @@ namespace NeonSiege
                 {
                     Vector3 gp = Skills.GroundPoint(f, 22f);
                     if (SteamNear(gp, Config.NoiseRadius + .5f, out var st)) { a.any = true; a.ok = CandySteam.Active(st.key) || SteamArea.CanSpawnBlind || st.key is SteamValve; a.at = st.center; }
-                    else if (Arena.I != null && (Match.I == null || f.team != Match.I.DefendingTeam))
-                        foreach (var cam in Arena.I.cams) if (cam != null && cam.Working && Flat(cam.transform.position, gp) <= Config.NoiseRadius + .5f) { a.any = true; a.ok = !LinkPlus.Gummed(cam); a.at = cam.transform.position; a.kind = LinkKind.CamGum; break; }   // V23 d 副联动
+                    else if (Arena.I != null && Match.I != null)
+                        foreach (var cam in Arena.I.cams) if (cam != null && cam.Working && cam.Team != f.team && Flat(cam.transform.position, gp) <= Config.NoiseRadius + .5f) { a.any = true; a.ok = !LinkPlus.Gummed(cam); a.at = cam.transform.position; a.kind = LinkKind.CamGum; break; }   // V23 d 副联动
                     break;
                 }
             }
@@ -707,9 +707,10 @@ namespace NeonSiege
             big = new GUIStyle(st) { fontSize = 26, fontStyle = FontStyle.Bold };
             small = new GUIStyle(st) { fontSize = 13 };
         }
-        static void Fill(Rect r, Color c) { var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
+        static void Fill(Rect r, Color c) { if (Candy.Fill(r, c)) return; var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
         static void Txt(Rect r, string t, GUIStyle s, Color c)
         {
+            if (Candy.Txt(r, t, s, c)) return;
             var o = s.normal.textColor;
             s.normal.textColor = new Color(0, 0, 0, .7f * c.a); GUI.Label(new Rect(r.x + 1.5f, r.y + 1.5f, r.width, r.height), t, s);
             s.normal.textColor = c; GUI.Label(r, t, s); s.normal.textColor = o;

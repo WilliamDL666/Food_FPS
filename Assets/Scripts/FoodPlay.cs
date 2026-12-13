@@ -977,8 +977,8 @@ namespace NeonSiege
             center = new GUIStyle(label) { alignment = TextAnchor.MiddleCenter };
             white = Texture2D.whiteTexture;
         }
-        static void Fill(Rect r, Color c) { var o = GUI.color; GUI.color = new Color(c.r, c.g, c.b, c.a * o.a); GUI.DrawTexture(r, white); GUI.color = o; }   // V22：跟随外层透明度（准镜淡入）
-        static void Txt(Rect r, string t, GUIStyle s, Color c) { var o = s.normal.textColor; var sh = new Rect(r.x + 1, r.y + 1, r.width, r.height); s.normal.textColor = new Color(0, 0, 0, .6f); GUI.Label(sh, t, s); s.normal.textColor = c; GUI.Label(r, t, s); s.normal.textColor = o; }
+        static void Fill(Rect r, Color c) { if (Candy.Fill(r, c)) return; var o = GUI.color; GUI.color = new Color(c.r, c.g, c.b, c.a * o.a); GUI.DrawTexture(r, white); GUI.color = o; }   // V22：跟随外层透明度（准镜淡入）
+        static void Txt(Rect r, string t, GUIStyle s, Color c) { if (Candy.Txt(r, t, s, c)) return; var o = s.normal.textColor; var sh = new Rect(r.x + 1, r.y + 1, r.width, r.height); s.normal.textColor = new Color(0, 0, 0, .6f); GUI.Label(sh, t, s); s.normal.textColor = c; GUI.Label(r, t, s); s.normal.textColor = o; }
 
         // ---- 美食准镜（程序生成贴图）
         public static Texture2D Reticle(string id)
@@ -1078,6 +1078,7 @@ namespace NeonSiege
             float W = Screen.width / s, H = Screen.height / s;
             if (showCollection) { CollectionPanel(W, H); return; }
             if (m.ui != null && !m.ui.Started && !m.autoplay && !m.testMode) return;
+            if (m.ui != null && m.ui.preview != 0) return;   // V29：截图里的主菜单 / 设置 / 帮助页不画战斗 HUD
             var p = m.player;
             // 表情气泡
             var cam = Camera.main;
@@ -1110,7 +1111,12 @@ namespace NeonSiege
             Fill(new Rect(ub.x, ub.y, ub.width * fs.ult, ub.height), fs.UltReady ? new Color(1f, .85f, .3f) : new Color(1f, .6f, .8f, .8f));
             bool flash = fs.UltReady && Mathf.Repeat(Time.time * 2f, 1f) < .5f;   // 就绪时整条闪
             if (flash) Fill(new Rect(ub.x - 2, ub.y - 2, ub.width + 4, ub.height + 4), new Color(1f, .9f, .4f, .5f));
-            Txt(new Rect(x + 214, y + 34, 640, 24), (fs.UltReady ? "X 大招就绪 · " : "大招 " + Mathf.FloorToInt(fs.ult * 100) + "% · ") + FoodState.UltName(p.role) + "：" + FoodGuide.UltEffect(p.role), small, fs.UltReady ? new Color(1f, .85f, .3f) : new Color(.9f, .8f, .9f));
+            if (Candy.On)   // V29：大招说明放进一条奶油小卡片（浮在画面上的小字看不清）
+            {
+                var us = small; string ut = (fs.UltReady ? "X 大招就绪 · " : "大招 " + Mathf.FloorToInt(fs.ult * 100) + "% · ") + FoodState.UltName(p.role) + "：" + FoodGuide.UltEffect(p.role);
+                float uw = Mathf.Min(640, us.CalcSize(new GUIContent(ut)).x + 24); Candy.Card(new Rect(x + 214, y + 33, uw, 26), 13, null, false);
+            }
+            Txt(new Rect(x + 226, y + 34, 640, 24), (fs.UltReady ? "X 大招就绪 · " : "大招 " + Mathf.FloorToInt(fs.ult * 100) + "% · ") + FoodState.UltName(p.role) + "：" + FoodGuide.UltEffect(p.role), small, fs.UltReady ? new Color(1f, .85f, .3f) : new Color(.9f, .8f, .9f));
             if (fs.Transformed)
             {
                 Rect fb = new Rect(W / 2 - 220, 98, 440, 50); var fc = Ingredients.FormColor(fs.form);

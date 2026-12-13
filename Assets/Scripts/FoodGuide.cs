@@ -270,6 +270,19 @@ namespace NeonSiege
             float slide = (1 - Mathf.Clamp01(age / .25f)) * 40f;
             Rect r = new Rect(W - 396 + slide, H * .42f, 380, 98);
             var o = GUI.color;
+            if (Candy.On)   // V29.2：莓果卡片 + 左侧莓红"提示"贴纸 + 底部倒计时条
+            {
+                GUI.color = new Color(1, 1, 1, a);
+                Candy.Card(r, 16);
+                Candy.Chip(new Rect(r.x + 14, r.y - 12, 64, 26), Candy.Berry, 12);
+                var hs = new GUIStyle(head) { fontSize = 14, alignment = TextAnchor.MiddleCenter };
+                Candy.Outline(new Rect(r.x + 14, r.y - 12, 64, 26), "提示", hs, Color.white, 1f);
+                var h2 = new GUIStyle(head) { normal = { textColor = Candy.Lemon } }; var b2 = new GUIStyle(body) { normal = { textColor = Candy.Cream } };
+                GUI.Label(new Rect(r.x + 16, r.y + 14, r.width - 28, 26), Title(current), h2);
+                GUI.Label(new Rect(r.x + 16, r.y + 40, r.width - 28, 50), Body(current) ?? "", b2);
+                Candy.Bar(new Rect(r.x + 16, r.yMax - 12, r.width - 32, 6), Mathf.Clamp01(1 - age / TipDuration), Candy.Berry);
+                GUI.color = o; return;
+            }
             GUI.color = new Color(.2f, .06f, .16f, .88f * a); GUI.DrawTexture(r, Texture2D.whiteTexture);
             GUI.color = new Color(1f, .6f, .8f, a); GUI.DrawTexture(new Rect(r.x, r.y, 5, r.height), Texture2D.whiteTexture);
             GUI.DrawTexture(new Rect(r.x, r.yMax - 3, r.width * Mathf.Clamp01(1 - age / TipDuration), 3), Texture2D.whiteTexture);

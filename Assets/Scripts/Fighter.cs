@@ -263,6 +263,7 @@ namespace NeonSiege
             viewGun = GunModel.Create(W, out viewParts, Hero.tint, true);
             viewGun.SetParent(viewPivot, false);
             var vAnim = viewGun.GetComponent<FoodGunAnim>(); if (vAnim != null) vAnim.owner = this;
+            viewHip = V28.Seat(this, viewGun, viewHip); viewPivot.localPosition = viewHip;   // V28：分枪构图 + 后坐弹簧 / 拔枪 / 换弹可动件
             if (viewParts.arms != null) FighterAvatar.TintFPArms(viewParts.arms, Config.TeamColor(team), Hero.tint);   // V22：袖子 = 队伍色，罗纹袖口 = 英雄色
             if (ToonAssets.Available && viewPan == null)   // V17：近战改成平底锅
             {
@@ -738,12 +739,13 @@ namespace NeonSiege
                 if (muzzleLight != null) { muzzleLight.intensity = suppressed ? 1f : 4f; muzzleFlash.enabled = true; muzzleFlash.transform.localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360)); }
                 if (ejectPort != null && W.pellets == 1 && !ToonAssets.Available) Fx.Shell(ejectPort.position, cam.transform.right, cam.transform.up);
                 if (fpsView != null) fpsView.OnShot();
-                if (ToonAssets.Available) Fx.Burst(muzzle.position, muzzle.forward, FoodFx.For(W).splat, 6, 3.5f, .03f, .3f, .8f);   // 枪口喷出一点酱汁
+                if (ToonAssets.Available) { Fx.Burst(muzzle.position, muzzle.forward, FoodFx.For(W).splat, 6, 3.5f, .03f, .3f, .8f); V28.Muzzle(W, muzzle, ejectPort, cam.transform); }   // 枪口喷出一点酱汁 + V28 每枪的食物特效
                 else Fx.Burst(muzzle.position, muzzle.forward, new Color(1f, .7f, .35f), suppressed ? 2 : 6, 4, .03f, .12f, 0);
             }
             else if (avatar != null)
             {
                 avatar.MuzzleFlash();
+                if (ToonAssets.Available) V28Fx.Flash(W, avatar.MuzzlePosition, transform.forward, null, .8f);   // V28：电脑 / 别的玩家也有星形火光
                 if (W.pellets == 1 && !ToonAssets.Available && Camera.main != null && Vector3.Distance(Camera.main.transform.position, transform.position) < 15f)
                     Fx.Shell(avatar.MuzzlePosition - transform.forward * .4f, transform.right, Vector3.up);
             }
@@ -781,6 +783,7 @@ namespace NeonSiege
                 stats.armorDamage += rec.armor;
                 FoodState.OnHit(this, f, dmg);
                 V25.OnGunHit(this, f, h.point);   // V25：珍珠弹打中减速 10%
+                if (ToonAssets.Available) V28Fx.BodyHit(h.point, -dir, w, head, armorHit, killed);   // V28：命中溅射 + 星形闪（爆头金星）
                 if (killed && ToonAssets.Available) { if (human) Collection.AddKill(); else if (Random.value < .35f) Food.Emote("Wave"); }
                 if (ToonAssets.Available && w.id == "BR-5") f.creamUntil = Time.time + .8f;   // 奶油糊在身上：短暂减速
                 if (human)

@@ -1327,7 +1327,7 @@ namespace NeonSiege
             Tense = WantTense();
             TenseK = Mathf.MoveTowards(TenseK, Tense ? 1f : 0f, Time.deltaTime / 1.2f);   // 1.2 s 交叉淡入
             var music = Ambience.Music;
-            if (music != null) { music.pitch = Mathf.Lerp(1f, 1.12f, TenseK); music.volume = Mathf.Lerp(.2f, .24f, TenseK); }
+            if (music != null && !V31Music.Active) { music.pitch = Mathf.Lerp(1f, 1.12f, TenseK); music.volume = Mathf.Lerp(.2f, .24f, TenseK); }   // V31：新的分段音乐接管后不再动旧曲
             if (beat != null) beat.volume = .32f * TenseK;
         }
     }

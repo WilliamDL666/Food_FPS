@@ -156,7 +156,7 @@ namespace NeonSiege
                     p.point = GroundPoint(f, 22f);
                     Circle(p.ring, p.point, Config.NoiseRadius);
                     p.link = Links.SteamNear(p.point, Config.NoiseRadius + .5f, out _);   // V22 第三期：迷雾能罩住蒸汽源 → 金色
-                    if (!p.link && Arena.I != null && f.team != Match.I.DefendingTeam) foreach (var cam in Arena.I.cams) if (cam != null && cam.Working && Links.Flat(cam.transform.position, p.point) <= Config.NoiseRadius + .5f) p.link = true;   // V23 d：罩住守方监控
+                    if (!p.link && Arena.I != null) foreach (var cam in Arena.I.cams) if (cam != null && cam.Working && cam.Team != f.team && Links.Flat(cam.transform.position, p.point) <= Config.NoiseRadius + .5f) p.link = true;   // V23 d：罩住守方监控
                     p.ring.startColor = p.ring.endColor = p.link ? Links.Gold : new Color(.9f, .4f, 1f);
                     p.legal = true;
                     break;
@@ -221,6 +221,7 @@ namespace NeonSiege
                 Sfx.Play("food_can_shake", f.transform.position, .9f, 1f, 1f, 40f);
                 Fx.Burst(f.transform.position + Vector3.up * .9f - dir * .4f, -dir, Cola, 30, 4, .12f, .4f, 0);
                 Fx.Burst(f.transform.position + Vector3.up * 1.1f, Vector3.up, Bubble, 14, 2, .07f, .4f, -.2f);
+                SkillFx2.Pop("汽水冲刺", f.transform.position + Vector3.up * .9f - dir * .5f, -dir, Cola, .55f, false, 10);   // V28：开罐那一下喷出一颗可乐色的星
             }
             else
             {
@@ -240,6 +241,7 @@ namespace NeonSiege
                 Fx.Burst(f.transform.position + Vector3.up * .2f, Vector3.up, Bubble, 30, 3.5f, .1f, .6f, -.1f);
                 Sfx.Play("food_burp", f.transform.position, .9f, 1f, 1f, 30f);   // V23：落地打个饱嗝（签名音）
                 Fx.Burst(f.Chest, Vector3.up, Cola, 18, 3, .08f, .5f, 0);
+                SkillFx2.Pop("冲刺落地", f.transform.position + Vector3.up * .05f, Vector3.up, Cola, .6f, true, 0);
                 // V23：脚下一圈可乐泡沫水渍，存在时间 = 减伤时间（敌人看地面就知道他还有减伤）
                 if (Physics.Raycast(f.transform.position + Vector3.up * .5f, Vector3.down, out RaycastHit gh, 2f, ~0, QueryTriggerInteraction.Ignore))
                 { var q = FoodFx.Splat(gh.point, gh.normal, new Color(.75f, .5f, .3f), 1.6f); if (q != null) Object.Destroy(q, Config.DashGuardTime); }
@@ -285,6 +287,7 @@ namespace NeonSiege
             go.transform.position = point; go.transform.rotation = rot;
             go.AddComponent<DeployedCover>().Init(f);
             spawned.Add(go);
+            if (Food) SkillFx2.Pop("威化墙", point + Vector3.up * .05f, Vector3.up, Wafer, .7f);
             if (Food) Sfx.Play("food_squish", point, .7f, 1f, 1f, 40f);   // 挤奶油；V23：每叠一层一声"咔嚓"在 DeployedCover.Update 里播（3 声 = 3 层 = 0.6 s）
             else Sfx.Play("forceField", point, .9f, 1.1f, 1f, 40f);
         }
@@ -299,6 +302,7 @@ namespace NeonSiege
             go.AddComponent<ShieldWall>().Init(f);
             f.shieldActiveUntil = Time.time + Config.ShieldLife;
             spawned.Add(go);
+            if (Food) SkillFx2.Pop("布丁盾", GroundAt(go.transform.position) + Vector3.up * .05f, Vector3.up, Caramel, .8f);
             if (Food) Sfx.Play("food_jelly_boing", go.transform.position, 1f, 1f, 1f, 45f);   // V23：低沉"啵嘤"，45 m 不变
             else Sfx.Play("forceField", go.transform.position, 1f, .7f, 1f, 45f);
         }
@@ -472,6 +476,7 @@ namespace NeonSiege
             {
                 Sfx.Play("food_marsh_puff", point, 1f, 1f, 1f, 45f); Sfx.Play("food_poprock_loop", point, .7f, 1f, 1f, 45f);   // V23："噗"地膨出 + 跳跳糖噼啪（45 m 不变）
                 Fx.Tracer(f.Eye + f.transform.right * -.25f + Vector3.down * .2f, point + Vector3.up * .5f, Marsh, .05f);   // 左手甩出去的一条糖丝
+                SkillFx2.Pop("棉花糖迷雾", point + Vector3.up * .05f, Vector3.up, Marsh, .9f);
             }
             else Sfx.Play("glitch", point, 1f, .8f, 1f, 45f);
         }
@@ -942,7 +947,7 @@ namespace NeonSiege
                 Vector3 n = hitSomething ? hit.normal : Vector3.up;
                 Vector3 p = hitSomething ? hit.point - transform.forward * .12f + n * .02f : transform.position;   // tip buried in the surface
                 transform.position = p;
-                if (Skills.Food) { Fx.Burst(p, n, Skills.Mustard, 14, 2.4f, .06f, .4f, .5f); Sfx.Play("food_bamboo_thunk", p, .8f, 1f, 1f, 30f); gameObject.AddComponent<Quiver>(); }   // V23：竹签扎木头 + 溅一小团芥末 + 签尾抖 3 下
+                if (Skills.Food) { Fx.Burst(p, n, Skills.Mustard, 14, 2.4f, .06f, .4f, .5f); SkillFx2.Pop("芥末签", p, n, Skills.Mustard, .45f, true, 0); Sfx.Play("food_bamboo_thunk", p, .8f, 1f, 1f, 30f); gameObject.AddComponent<Quiver>(); }   // V23：竹签扎木头 + 溅一小团芥末 + 签尾抖 3 下
                 else { Fx.Sparks(p, n, new Color(.7f, .6f, 1f), 10); Sfx.Play("impactMetal", p, .7f, 1.6f, 1f, 30f); }
                 var d = gameObject.AddComponent<Drone>();
                 var pot = hitSomething ? Links.PotAt(p) : null;   // V22 第三期：签子扎进火锅 / 关东煮锅 → 芥末辣锅（同一口锅同时只有一个）
@@ -1036,8 +1041,9 @@ namespace NeonSiege
             var ss = sphere.AddComponent<ScanSphere>(); ss.radius = Config.DroneRadius; ss.color = ScanColor;
             sphere.GetComponent<Renderer>().sharedMaterial = sm;
             Fx.Flash(transform.position + Vector3.up, ScanColor, 6f, 14f, .5f);
+            if (Skills.Food) { SkillFx2.Pop("啊嚏", transform.position, normal, Skills.Mustard, 1f, false, 22); Fx.Shockwave(Skills.GroundAt(transform.position), Config.DroneRadius, Skills.Mustard, .6f); }   // V28：喷嚏炸开 + 一圈芥末色气味波扩到扫描半径
             pulse = new GameObject("扫描脉冲").AddComponent<LineRenderer>();
-            pulse.transform.SetParent(transform); pulse.material = Fx.Additive; pulse.startWidth = pulse.endWidth = .08f;
+            pulse.transform.SetParent(transform); pulse.material = Fx.Pastel ? Fx.LineMat : Fx.Additive; pulse.startWidth = pulse.endWidth = .08f;
             pulse.startColor = pulse.endColor = Skills.Food ? Skills.Mustard : new Color(.7f, .55f, 1f);
             foreach (var e in Match.I.fighters)
             {
@@ -1109,7 +1115,7 @@ namespace NeonSiege
             owner = f; armed = Time.time; transform.position = p; stuck = wall != null && wall.wall != null ? wall : null;
             if (stuck != null) { Fx.Burst(p, -stuck.transform.forward, Links.Gold, 16, 2f, .06f, .5f, 0); Sfx.Play("food_squish", p, .8f, .8f, 1f, 30f); }
             ring = new GameObject("爆破预警圈").AddComponent<LineRenderer>(); ring.transform.SetParent(transform);
-            ring.material = Fx.Additive; ring.startWidth = ring.endWidth = .1f; ring.startColor = ring.endColor = new Color(1f, .2f, .1f);
+            ring.material = Fx.Pastel ? Fx.LineMat : Fx.Additive; ring.startWidth = ring.endWidth = .1f; ring.startColor = ring.endColor = new Color(1f, .2f, .1f);
             Skills.Circle(ring, Skills.GroundAt(p), Config.BlastRadius);
             lamp = new GameObject("预警灯").AddComponent<Light>(); lamp.transform.SetParent(transform, false);
             lamp.type = LightType.Point; lamp.color = new Color(1f, .2f, .1f); lamp.range = 8; lamp.intensity = 3;
@@ -1158,6 +1164,7 @@ namespace NeonSiege
                 for (int i = 0; i < 6; i++) Fx.Burst(p + Vector3.up * .4f, Vector3.up, FoodFx.Confetti[i], 16, 7f, .08f, 1f, .8f);
                 Fx.Burst(p + Vector3.up * .3f, Vector3.up, new Color(1f, .97f, .92f), 24, 5f, .12f, .7f, 1f);
                 Sfx.Play("food_confetti", p, 1f, .9f, 1f, 50f);
+                SkillFx2.Pop("蛋糕爆破", p, stuck != null ? -stuck.transform.forward : Vector3.up, UltFx.CandleHot, 1.3f, true, 0);
                 // V23：一圈奶油冲击波（白环）+ 奶油"噗" + 地面 / 墙面奶油贴花（≈ 6 s）
                 Fx.Shockwave(p, Config.BlastRadius, new Color(1f, .97f, .92f), .5f);
                 Sfx.Play("food_cream", p, 1f, .8f, 1f, 50f);
@@ -1183,6 +1190,8 @@ namespace NeonSiege
                 if (piece != null) { if (Vector3.Distance(c.transform.position, p) < 2.3f) { piece.TakeDamage(999, owner, true); effective = true; hitCover = true; } continue; }
                 var dest = c.GetComponentInParent<Destructible>();
                 if (dest != null && dest.Alive) { dest.TakeDamage(Config.BlastCoverDamage * Config.BlastCoverMultiplier, owner, true); effective = true; hitCover = true; continue; }
+                var bseg = c.GetComponentInParent<BridgeSegment>();
+                if (bseg != null && !bseg.Broken) { bseg.TakeDamage(999, owner, true); effective = true; hitCover = true; continue; }   // V32：蛋糕爆破一次炸断一段桥
                 var cover = c.GetComponentInParent<DeployedCover>();
                 if (cover != null && cover.owner.team != owner.team) { cover.TakeDamage(Config.BlastCoverDamage * Config.BlastCoverMultiplier, owner, true); effective = true; hitCover = true; continue; }
                 var shield = c.GetComponentInParent<ShieldWall>();
@@ -1307,7 +1316,7 @@ namespace NeonSiege
             dome.GetComponent<Renderer>().sharedMaterial = mat;
             dome.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var ring = new GameObject("噪幕边界").AddComponent<LineRenderer>(); ring.transform.SetParent(transform);
-            ring.material = Fx.Additive; ring.startWidth = ring.endWidth = .1f; ring.startColor = ring.endColor = Skills.Food ? Skills.Marsh : new Color(.85f, .35f, 1f);
+            ring.material = Fx.Pastel ? Fx.LineMat : Fx.Additive; ring.startWidth = ring.endWidth = .1f; ring.startColor = ring.endColor = Skills.Food ? Skills.Marsh : new Color(.85f, .35f, 1f);
             Skills.Circle(ring, transform.position, Config.NoiseRadius);
             var font = Resources.Load<Font>("NotoSansSC");
             for (int i = 0; i < 14; i++)

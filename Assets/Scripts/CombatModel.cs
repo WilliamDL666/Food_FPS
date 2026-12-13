@@ -694,9 +694,9 @@ namespace NeonSiege
                 default: return Icons.Skull;
             }
         }
-        static void Fill(Rect r, Color c) { var o = GUI.color; GUI.color = new Color(c.r, c.g, c.b, c.a * o.a); GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
-        static void Round(Rect r, Color c, float radius, float border = 0) { GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, new Color(c.r, c.g, c.b, c.a * GUI.color.a), border, radius); }
-        static void Text(Rect r, string t, GUIStyle st, Color c) { var o = st.normal.textColor; st.normal.textColor = c; GUI.Label(r, t, st); st.normal.textColor = o; }
+        static void Fill(Rect r, Color c) { if (Candy.Fill(r, c)) return; var o = GUI.color; GUI.color = new Color(c.r, c.g, c.b, c.a * o.a); GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
+        static void Round(Rect r, Color c, float radius, float border = 0) { if (Candy.Round(r, c, radius, border)) return; GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, new Color(c.r, c.g, c.b, c.a * GUI.color.a), border, radius); }
+        static void Text(Rect r, string t, GUIStyle st, Color c) { if (Candy.Txt(r, t, st, c)) return; var o = st.normal.textColor; st.normal.textColor = c; GUI.Label(r, t, st); st.normal.textColor = o; }
     }
 
     // ---------------------------------------------------------------- 靶场
@@ -854,6 +854,6 @@ namespace NeonSiege
             for (int i = 1; i <= Mathf.Min(30, w.magazine); i++) { acc += Ballistics.PatternStep(w, i); Fill(new Rect(c0.x + acc.x * k - 2, c0.y - acc.y * k - 2, 4, 4), new Color(.7f, .7f, .75f, .8f)); }
             foreach (var sp in Range.Spray) Fill(new Rect(c0.x + sp.x * k - 3, c0.y - sp.y * k - 3, 6, 6), new Color(1f, .45f, .75f));
         }
-        static void Fill(Rect r, Color c) { var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
+        static void Fill(Rect r, Color c) { if (Candy.Fill(r, c)) return; var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
     }
 }

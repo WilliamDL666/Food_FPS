@@ -9,6 +9,7 @@ namespace NeonSiege
         enum Overlay { None, Help, HeroSelect, Scoreboard, Map, Menu, Pause, Settings, Buy }
         Overlay overlay = Overlay.Menu;
         Overlay returnTo = Overlay.Menu;   // where Help / Settings go back to
+        public bool InMainMenu { get { return overlay == Overlay.Menu || (!started && (overlay == Overlay.Settings || overlay == Overlay.Help)); } }   // V31：主菜单音乐
         public bool Blocking { get { return TuningPanel.Open || overlay == Overlay.Help || overlay == Overlay.Menu || overlay == Overlay.Pause || overlay == Overlay.Settings || overlay == Overlay.HeroSelect && Match.I.phase != Phase.Prep; } }
         Font font;
         GUIStyle tiny, small, normal, large, title, huge, centered, button, wrap;
@@ -87,11 +88,13 @@ namespace NeonSiege
 
         void ShowCursor(bool on) { Cursor.lockState = on ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = on; }
 
-        public void OnPrep() { if (game.testMode || game.autoplay) return; if (started && game.player != null) { overlay = game.round <= 1 ? Overlay.HeroSelect : Overlay.Buy; ShowCursor(true); } }
+        public bool BuyOpen { get { return overlay == Overlay.Buy; } }   // V34：教学关读
+        public void StartTutorial() { started = true; overlay = Overlay.None; ShowCursor(false); if (game.player != null) game.player.SetViewModelVisible(true); Tutorial.Begin(); }   // V34
+        public void OnPrep() { if (game.testMode || game.autoplay || Tutorial.Active) return; if (started && game.player != null) { overlay = game.round <= 1 ? Overlay.HeroSelect : Overlay.Buy; ShowCursor(true); } }
         public void OnLive()
         {
             if (overlay == Overlay.HeroSelect || overlay == Overlay.Buy) Close();
-            var p = game.player; if (p == null) return;
+            var p = game.player; if (p == null || Tutorial.Active) return;
             bool att = p.team == game.AttackingTeam;
             // V21：开局横幅按模式写（以前大乱斗 / 抢食 / 变大也显示"进攻 / 防守"）
             FoodGuide.ModeBanner(Match.Mode, att, game.BombCarrier == p, out string bt, out string bs);
@@ -121,6 +124,8 @@ namespace NeonSiege
         // Main-menu background: a slow flyover of the live map with the HUD hidden.
         public int preview;   // screenshot harness: 1 main menu, 2 settings
         public void PreviewPause(bool on) { overlay = on ? Overlay.Pause : Overlay.None; }
+        public void ForceOverlay(string name) { overlay = string.IsNullOrEmpty(name) ? Overlay.None : (Overlay)System.Enum.Parse(typeof(Overlay), name); }   // V29：截图打开任意界面
+        public void ForceBanner(string t, string sub, Color c) { Banner(t, sub, c); }
         public void OpenMap(bool on) { overlay = on ? Overlay.Map : Overlay.None; }   // V23 b：截图 / 测试打开 M 大地图
         void LateUpdate()
         {
@@ -153,7 +158,7 @@ namespace NeonSiege
             }
             if (Input.GetKeyDown(KeyCode.H) && (overlay == Overlay.None || overlay == Overlay.Scoreboard)) { returnTo = Overlay.None; overlay = Overlay.Help; ShowCursor(true); }
             else if (Input.GetKeyDown(KeyCode.H) && overlay == Overlay.Help && returnTo == Overlay.None) Close();
-            if (Input.GetKeyDown(KeyCode.B) && game.phase == Phase.Prep && started)
+            if (Input.GetKeyDown(KeyCode.B) && (game.phase == Phase.Prep || Tutorial.Active) && started)
             { if (overlay == Overlay.Buy) Close(); else { overlay = Overlay.Buy; ShowCursor(true); } }
             if (Input.GetKeyDown(KeyCode.M) && (overlay == Overlay.None || overlay == Overlay.Map)) { overlay = overlay == Overlay.Map ? Overlay.None : Overlay.Map; if (!game.testMode && !game.autoplay) ShowCursor(overlay == Overlay.Map); }   // V23 b：大地图里能点图层按钮
             if (overlay == Overlay.None && Input.GetKey(KeyCode.Tab)) overlay = Overlay.Scoreboard;
@@ -195,6 +200,7 @@ namespace NeonSiege
             wrap = Make(15, new Color(.85f, .92f, .97f)); wrap.wordWrap = true; wrap.alignment = TextAnchor.UpperLeft;
             button = new GUIStyle(GUI.skin.label) { font = font, fontSize = 19, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             button.normal.textColor = Color.white;
+            if (Candy.On) { title.normal.textColor = Candy.Lemon; wrap.normal.textColor = Candy.Mute; }   // V29.2：大标题柠檬黄；直接 GUI.Label 的说明段落用暖淡紫
         }
 
         GUIStyle Make(int size, Color c, bool bold = false)
@@ -204,13 +210,15 @@ namespace NeonSiege
         }
         GUIStyle With(GUIStyle s, int size, TextAnchor a) { return new GUIStyle(s) { fontSize = size, alignment = a }; }
 
-        static void Fill(Rect r, Color c) { var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
+        static void Fill(Rect r, Color c) { if (Candy.Fill(r, c)) return; var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
         static void Round(Rect r, Color c, float radius, float border = 0)
         {
+            if (Candy.Round(r, c, radius, border)) return;   // V29：深色面板 → 奶油卡片
             GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, c, border, radius);
         }
         static void PanelBox(Rect r, float radius = 10, bool accent = true)
         {
+            if (Candy.On) { Candy.Card(r, Mathf.Max(radius, 14)); return; }   // V29.1：卡片顶部自带彩虹糖条纹
             Round(r, Panel0, radius);
             Round(r, new Color(.25f, .7f, .9f, .35f), radius, 1.2f);
             if (accent) Fill(new Rect(r.x + radius, r.y, Mathf.Min(70, r.width - radius * 2), 2), Line);
@@ -218,13 +226,15 @@ namespace NeonSiege
         void Text(Rect r, string t, GUIStyle s, Color? c = null)
         {
             t = ToonAssets.FoodText(t);
+            if (Candy.On && Candy.Txt(r, t, s, c ?? s.normal.textColor)) return;   // V29.2：统一字色 + 卡片里柔和投影 / 画面上描边
             if (c.HasValue) { var o = s.normal.textColor; s.normal.textColor = c.Value; GUI.Label(r, t, s); s.normal.textColor = o; }
             else GUI.Label(r, t, s);
         }
-        void Shadowed(Rect r, string t, GUIStyle s, Color c) { Text(new Rect(r.x + 2, r.y + 2, r.width, r.height), t, s, new Color(0, 0, 0, .75f)); Text(r, t, s, c); }
+        void Shadowed(Rect r, string t, GUIStyle s, Color c) { if (Candy.On) { Text(r, t, s, c); return; } Text(new Rect(r.x + 2, r.y + 2, r.width, r.height), t, s, new Color(0, 0, 0, .75f)); Text(r, t, s, c); }
         bool Button(Rect r, string label, bool primary = true, bool enabled = true)
         {
             bool hover = enabled && r.Contains(Event.current.mousePosition);
+            if (Candy.On) { Candy.Button(r, ToonAssets.FoodText(label), button, primary, enabled, hover); return enabled && GUI.Button(r, GUIContent.none, GUIStyle.none); }
             Color bg = !enabled ? new Color(.15f, .17f, .2f, .9f) : primary ? (hover ? new Color(.15f, .75f, .95f) : new Color(.07f, .5f, .7f)) : (hover ? new Color(.2f, .3f, .4f) : new Color(.1f, .16f, .22f));
             Round(r, bg, 8);
             if (primary && enabled) Round(r, new Color(.6f, .95f, 1f, .6f), 8, 1.2f);
@@ -398,12 +408,13 @@ namespace NeonSiege
             if (Match.Mode == GameMode.Range) return;   // V20：靶场用右侧的靶场面板
             Rect r = new Rect(cx - 250, 12, 500, 78);
             Round(r, Panel0, 12); Round(r, new Color(.25f, .7f, .9f, .35f), 12, 1.2f);
-            Round(new Rect(cx - 250, 12, 120, 78), new Color(Config.Blue.r, Config.Blue.g, Config.Blue.b, .25f), 12);
-            Round(new Rect(cx + 130, 12, 120, 78), new Color(Config.Red.r, Config.Red.g, Config.Red.b, .25f), 12);
+            float ta = Candy.On ? .75f : .25f;   // V29.2：比分两侧用实一点的队伍色块，字用白色
+            Round(new Rect(cx - 250, 12, 120, 78), new Color(Config.Blue.r, Config.Blue.g, Config.Blue.b, ta), 12);
+            Round(new Rect(cx + 130, 12, 120, 78), new Color(Config.Red.r, Config.Red.g, Config.Red.b, ta), 12);
             Text(new Rect(cx - 250, 14, 120, 50), game.roundsWon[0].ToString(), With(huge, 44, TextAnchor.MiddleCenter));
             Text(new Rect(cx + 130, 14, 120, 50), game.roundsWon[1].ToString(), With(huge, 44, TextAnchor.MiddleCenter));
-            Text(new Rect(cx - 250, 60, 120, 24), "蓝队 · " + (game.AttackingTeam == 0 ? "进攻" : "防守"), With(tiny, 13, TextAnchor.MiddleCenter), Config.Blue);
-            Text(new Rect(cx + 130, 60, 120, 24), "红队 · " + (game.AttackingTeam == 1 ? "进攻" : "防守"), With(tiny, 13, TextAnchor.MiddleCenter), Config.Red);
+            Text(new Rect(cx - 250, 60, 120, 24), "蓝队 · " + (game.AttackingTeam == 0 ? "进攻" : "防守"), With(tiny, 13, TextAnchor.MiddleCenter), Candy.On ? Color.white : Config.Blue);
+            Text(new Rect(cx + 130, 60, 120, 24), "红队 · " + (game.AttackingTeam == 1 ? "进攻" : "防守"), With(tiny, 13, TextAnchor.MiddleCenter), Candy.On ? Color.white : Config.Red);
             string clock; Color cc = Color.white;
             if (game.phase == Phase.Prep) { clock = Mathf.CeilToInt(game.phaseTimer).ToString(); cc = new Color(.5f, 1f, .95f); }
             else if (game.Planted) { clock = game.bombTimer.ToString("0.0"); cc = Mathf.Repeat(Time.time * (game.bombTimer < 10 ? 4 : 2), 1) < .5f ? new Color(1f, .3f, .25f) : new Color(1f, .7f, .5f); }
@@ -507,7 +518,7 @@ namespace NeonSiege
             }
             foreach (var b in Arena.I.barrels) if (b != null && b.GetComponent<Collider>().enabled) Label(b.transform.position + Vector3.up * 1.4f, "爆炸桶", CBarrel);
             foreach (var pad in Object.FindObjectsOfType<JumpPad>()) Label(pad.transform.position + Vector3.up * 1.2f, "弹射板", CPad);
-            foreach (var c in Arena.I.cams) if (c != null && c.Working) Label(c.transform.position + Vector3.up * .5f, "监控", CCam);
+            foreach (var c in Arena.I.cams) if (c != null && c.Working && game.player != null && (c.Team == game.player.team || V25.HijackedBy(c) == game.player.team)) Label(c.transform.position + Vector3.up * .5f, "我方监控", CCam);   // V30：只标自己队的（对面的要自己找）
         }
 
         void Crosshair(float W, float H, Fighter p)
@@ -864,11 +875,21 @@ namespace NeonSiege
             {
                 Rect r = new Rect(W / 2 - 360, H * .24f, 720, 140);
                 Color c = game.lastRoundWinner < 0 ? Color.white : Config.TeamColor(game.lastRoundWinner);
+                if (Candy.On)   // V29.1：回合结束横幅 = 整块赢家队伍色 + 白字描边
+                {
+                    Color tc = game.lastRoundWinner < 0 ? Candy.Lemon : Candy.Vivid(c);
+                    Candy.Card(r, 20); Candy.TopBar(r, tc, r.width * .5f);   // V29.2：同开局横幅
+                    Candy.Outline(new Rect(r.x, r.y + 12, r.width, 64), game.lastRoundResult, With(huge, 50, TextAnchor.MiddleCenter), Candy.Tone(tc), 2.6f);
+                    Text(new Rect(r.x, r.y + 76, r.width, 28), game.lastRoundReason + "   ·   比分 " + game.roundsWon[0] + " : " + game.roundsWon[1], With(normal, 19, TextAnchor.MiddleCenter), Candy.Cream);
+                    Text(new Rect(r.x, r.y + 106, r.width, 22), Config.SwapEveryRound ? "下回合攻守互换 · 按住 Tab 查看数据" : "按住 Tab 查看数据", With(tiny, 13, TextAnchor.MiddleCenter), Candy.Mute);
+                }
+                else {
                 Round(r, new Color(.02f, .04f, .08f, .9f), 16); Round(r, c, 16, 2);
                 Fill(new Rect(r.x, r.y + 20, 6, r.height - 40), c);
                 Text(new Rect(r.x, r.y + 12, r.width, 64), game.lastRoundResult, With(huge, 50, TextAnchor.MiddleCenter), c);
                 Text(new Rect(r.x, r.y + 76, r.width, 28), game.lastRoundReason + "   ·   比分 " + game.roundsWon[0] + " : " + game.roundsWon[1], With(normal, 19, TextAnchor.MiddleCenter));
                 Text(new Rect(r.x, r.y + 106, r.width, 22), Config.SwapEveryRound ? "下回合攻守互换 · 按住 Tab 查看数据" : "按住 Tab 查看数据", With(tiny, 13, TextAnchor.MiddleCenter));
+                }
                 // Round MVP card: highest kills, then damage; plants/defuses count as 2 kills.
                 Fighter mvp = null; float best = -1;
                 foreach (var f in game.fighters)
@@ -900,6 +921,15 @@ namespace NeonSiege
             {
                 float k = 1 - (bannerUntil - Time.unscaledTime) / 3.5f;
                 float a = k < .1f ? k / .1f : k > .8f ? (1 - k) / .2f : 1;
+                if (Candy.On)   // V29：糖果招牌横幅 —— 居中奶油卡片 + 顶部队伍色贴纸
+                {
+                    float bw = Mathf.Min(760, W - 60), pop = k < .1f ? Mathf.Lerp(.85f, 1f, k / .1f) : 1f; var o = GUI.color; GUI.color = new Color(1, 1, 1, a);
+                    Rect cr = new Rect(W / 2 - bw * pop / 2, H * .2f, bw * pop, 104);
+                    Candy.Card(cr, 20); Candy.TopBar(cr, Candy.Vivid(bannerColor), cr.width * .5f);   // V29.2：莓果卡片 + 顶部队伍色短条 + 队伍色大字
+                    Candy.Outline(new Rect(cr.x, cr.y + 10, cr.width, 60), banner, With(huge, 52, TextAnchor.MiddleCenter), Candy.Tone(Candy.Vivid(bannerColor)), 2.6f);
+                    Text(new Rect(cr.x, cr.y + 66, cr.width, 30), bannerSub, With(normal, 20, TextAnchor.MiddleCenter), Candy.Cream);
+                    GUI.color = o; return;
+                }
                 Rect r = new Rect(0, H * .2f, W, 110);
                 Fill(r, new Color(0, 0, 0, .45f * a));
                 Fill(new Rect(0, r.y, W, 2), new Color(bannerColor.r, bannerColor.g, bannerColor.b, a));
@@ -912,6 +942,7 @@ namespace NeonSiege
         // ------------------------------------------------------------------ overlays
         void Backdrop(float W, float H, float a = .8f)
         {
+            if (Candy.On) { var oc = GUI.color; GUI.color = new Color(.1f, .04f, .16f, a * .7f); GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture); GUI.color = new Color(1f, .35f, .6f, .16f); GUI.DrawTexture(new Rect(-W * .2f, -H * .4f, W * .9f, H * 1.2f), radial); GUI.color = new Color(1f, .6f, .35f, .1f); GUI.DrawTexture(new Rect(W * .4f, H * .1f, W * .9f, H * 1.2f), radial); GUI.color = oc; return; }   // V29.2：深莓紫暗幕 + 两团暖光
             Fill(new Rect(0, 0, W, H), new Color(.01f, .02f, .05f, a));
             var o = GUI.color; GUI.color = new Color(.1f, .5f, .8f, .15f); GUI.DrawTexture(new Rect(-W * .2f, -H * .4f, W * .9f, H * 1.2f), radial); GUI.color = new Color(.8f, .1f, .6f, .1f); GUI.DrawTexture(new Rect(W * .4f, H * .1f, W * .9f, H * 1.2f), radial); GUI.color = o;
         }
@@ -966,7 +997,7 @@ namespace NeonSiege
             else
             {
                 string[] keys = { "WASD 移动 · 鼠标瞄准 · 左键开火", "右键 开镜（显示美食准镜）", "Shift 冲刺 · Ctrl/C 蹲下（冲刺中滑铲）", "Space 跳跃 / 翻上美食方块", "Q / E 左右探头 · R 换弹",
-                    "4 汽水罐手雷（按住瞄准）· V 平底锅", "F 技能 · X 大招 · 1/2/3 表情", "G（按住）交互 · B 买枪 · Tab 数据", "M 大地图 · H 帮助 · Esc 暂停" };
+                    "4 汽水罐手雷（按住瞄准）· V 平底锅", "F 技能 · X 大招 · 1/2/3 表情", "G（按住）交互 · 5 看监控 · 6 放监控（先捡监控道具）", "B 买枪 · Tab 数据", "M 大地图 · H 帮助 · Esc 暂停" };
                 for (int i = 0; i < keys.Length; i++) Text(new Rect(x + 36, cy + i * 30, pw * .46f, 28), keys[i], With(small, 15, TextAnchor.MiddleLeft));
                 Text(new Rect(x + pw * .5f, cy - 4, 300, 34), "新手提示卡", large);
                 if (Button(new Rect(x + pw * .5f + 170, cy - 2, 90, 32), "开", GameSettings.Tips)) { GameSettings.Tips = true; if (!game.testMode && !game.autoplay) GameSettings.Save(); }
@@ -1070,7 +1101,7 @@ namespace NeonSiege
                 var wp = hero.weapon;
                 Text(new Rect(cx + 12, ty + 36, cw - 20, 18), "招牌武器 7 折", With(tiny, 11, TextAnchor.MiddleLeft), new Color(1f, .8f, .4f));
                 Text(new Rect(cx + 12, ty + 52, cw - 20, 22), wp.id + "「" + wp.name + "」", With(normal, 16, TextAnchor.MiddleLeft));
-                Text(new Rect(cx + 12, ty + 72, cw - 20, 20), wp.category + " · " + wp.bodyDamage + (wp.pellets > 1 ? "×" + wp.pellets : "") + " 伤 · " + wp.rpm + " RPM", With(tiny, 12, TextAnchor.MiddleLeft));
+                Text(new Rect(cx + 12, ty + 72, cw - 20, 20), wp.category + " · " + wp.bodyDamage + (wp.pellets > 1 ? "×" + wp.pellets : "") + " 伤 · " + wp.rpm + " RPM", new GUIStyle(With(tiny, 11, TextAnchor.MiddleLeft)) { wordWrap = false, clipping = TextClipping.Clip });   // V29.2：以前自动换行成两行被裁掉一半
                 Text(new Rect(cx + 12, ty + 90, cw - 20, 20), "TTK " + wp.TheoreticalTtk.ToString("0.00") + "s（" + wp.ShotsToKill + " 发 · 含护甲）", With(tiny, 12, TextAnchor.MiddleLeft), new Color(.6f, 1f, .9f));
                 Bars(new Rect(cx + 12, ty + 112, cw - 24, 44), wp);
                 Icons.Draw(new Rect(cx + 10, ty + 158, 26, 26), Icons.HexFill, new Color(hero.tint.r * .3f, hero.tint.g * .3f, hero.tint.b * .3f, 1));
@@ -1122,6 +1153,7 @@ namespace NeonSiege
                     Round(card, owned ? new Color(.35f, .12f, .3f, .97f) : new Color(.22f, .08f, .2f, .95f), 16);
                     Round(new Rect(cx, cy, cw, 86), new Color(th.splat.r, th.splat.g, th.splat.b, .35f), 16);
                     Round(card, owned ? new Color(1f, .6f, .85f) : sig ? new Color(1f, .8f, .35f, .9f) : new Color(1f, .7f, .85f, .35f), 16, owned ? 2.5f : 1.2f);
+                    if (Candy.On && (owned || sig)) Candy.Ring(new Rect(cx - 5, cy - 5, cw + 10, ch + 10), owned ? Candy.Berry : Candy.Lemon, 20, 4f);   // V29.1：已装备 = 莓红外圈，招牌 = 柠檬外圈
                 }
                 else
                 {
@@ -1138,7 +1170,7 @@ namespace NeonSiege
                 GUI.Label(new Rect(cx + 10, ty + 142, cw - 20, 60), (ToonAssets.Available ? "打出：" + FoodFx.For(w).label + "\n" : "") + w.strengths, new GUIStyle(wrap) { fontSize = 12 });
                 if (sig) { Round(new Rect(cx + 8, cy + 8, 86, 22), new Color(0, 0, 0, .7f), 11); Text(new Rect(cx + 8, cy + 8, 86, 22), "招牌 · 7 折", With(tiny, 12, TextAnchor.MiddleCenter), new Color(1f, .8f, .4f)); }
                 string label = owned ? "已装备" : price == 0 ? "免费装备" : "$" + price + (afford ? "" : " · 资金不足");
-                if (Button(new Rect(cx + 8, cy + ch - 48, cw - 16, 40), label, !owned && afford, !owned && (afford || price == 0) && game.phase == Phase.Prep))
+                if (Button(new Rect(cx + 8, cy + ch - 48, cw - 16, 40), label, !owned && afford, !owned && (afford || price == 0) && (game.phase == Phase.Prep || Tutorial.Active)))
                 { if (price == 0) p.Equip(w); else p.Buy(w); }
             }
             if (Button(new Rect(x + pw / 2 - 350, y + ph - 64, 330, 50), "更换英雄", false)) overlay = Overlay.HeroSelect;
@@ -1276,23 +1308,47 @@ namespace NeonSiege
                 for (int i = 0; i < 256; i++) menuGradient.SetPixel(i, 0, new Color(.01f, .02f, .04f, .9f * Mathf.Pow(1f - i / 255f, 1.6f)));
                 menuGradient.Apply();
             }
-            GUI.DrawTexture(new Rect(0, 0, W * .6f, H), menuGradient);
-            Fill(new Rect(0, H - 90, W, 90), new Color(0, 0, 0, .55f));
             float x = 90, y = H * .2f;
+            if (Candy.On)   // V29.2：左侧莓紫渐隐面板 + 立体奶油大字 + 三色强调条 + 描边标签
+            {
+                Candy.FadeRight(new Rect(0, 0, Mathf.Max(820, W * .55f), H), new Color(Candy.Plum.r * .8f, Candy.Plum.g * .8f, Candy.Plum.b * .8f, .9f));
+                var chip = new Rect(x, y - 34, 132, 28); Candy.Chip(chip, Candy.Berry, 14);
+                Text(chip, "美食大作战", With(normal, 16, TextAnchor.MiddleCenter), Color.white);
+                var ts0 = With(huge, 104, TextAnchor.MiddleLeft); var tr = new Rect(x - 4, y, 900, 120);
+                Candy.Outline(new Rect(tr.x, tr.y + 7, tr.width, tr.height), "霓城封锁", ts0, Candy.BerryDark, 2.6f);   // 立体厚度：先画最底层（带描边），再一层层往上叠珊瑚粉
+                for (int i = 6; i >= 1; i--) { var oc = ts0.normal.textColor; ts0.normal.textColor = Color.Lerp(Candy.BerryDark, Candy.Berry, (6 - i) / 5f); GUI.Label(new Rect(tr.x, tr.y + i, tr.width, tr.height), "霓城封锁", ts0); ts0.normal.textColor = oc; }
+                Candy.Outline(tr, "霓城封锁", ts0, Candy.Cream, 2f);
+                { var oc = ts0.normal.textColor; ts0.normal.textColor = Candy.Cream; GUI.Label(new Rect(tr.x - 1.2f, tr.y, tr.width, tr.height), "霓城封锁", ts0); GUI.Label(new Rect(tr.x + 1.2f, tr.y, tr.width, tr.height), "霓城封锁", ts0); ts0.normal.textColor = oc; }   // 笔画加粗
+                Text(new Rect(x + 2, y + 122, 900, 30), "N E O N    L O C K D O W N", With(normal, 19, TextAnchor.MiddleLeft), Candy.Berry);
+                Candy.Ring(new Rect(x + 4, y + 158, 84, 5), Candy.Berry, 2.5f, 0); Candy.Ring(new Rect(x + 94, y + 158, 30, 5), Candy.Lemon, 2.5f, 0); Candy.Ring(new Rect(x + 130, y + 158, 14, 5), Candy.Mint, 2.5f, 0);
+                string[] tags = Match.FFA ? new[] { "6 人大乱斗", "霓城美食街", "单机对战 AI" } : new[] { "3v3 蛋糕爆破", "霓城美食街", "单机对战 AI" }; Color[] tg = { Candy.Berry, Candy.Lemon, Candy.Mint };
+                float tx = x + 4; var ts = With(small, 15, TextAnchor.MiddleCenter);
+                for (int i = 0; i < 3; i++) { float tw = ts.CalcSize(new GUIContent(tags[i])).x + 28; var pr = new Rect(tx, y + 178, tw, 28); Candy.Chip(pr, tg[i], 14, 2f); var oc2 = ts.normal.textColor; ts.normal.textColor = Candy.Ink; GUI.Label(pr, tags[i], ts); ts.normal.textColor = oc2; tx += tw + 10; }
+            }
+            else { GUI.DrawTexture(new Rect(0, 0, W * .6f, H), menuGradient); Fill(new Rect(0, H - 90, W, 90), new Color(0, 0, 0, .55f)); }
+            if (!Candy.On) {
             Text(new Rect(x, y, 900, 110), "霓城封锁", With(huge, 96, TextAnchor.MiddleLeft), Color.white);
             Text(new Rect(x + 6, y + 108, 900, 34), "N E O N   L O C K D O W N", With(normal, 22, TextAnchor.MiddleLeft), new Color(.95f, .75f, .35f));
             Fill(new Rect(x + 6, y + 150, 360, 2), new Color(.95f, .75f, .35f, .8f));
             Text(new Rect(x + 6, y + 160, 700, 30), (ToonAssets.Available ? (Match.FFA ? "6 人美食大乱斗  ·  霓城美食街  ·  单机对战 AI" : "3v3 蛋糕爆破  ·  霓城美食街  ·  单机对战 AI") : "3v3 战术爆破  ·  旧港军事封锁区  ·  单机对战 AI"), With(small, 17, TextAnchor.MiddleLeft), new Color(.8f, .85f, .9f));
+            }
             float by = H * .5f;
-            if (Button(new Rect(x, by, 340, 58), "开始 · " + Match.ModeName(Match.Mode))) BeginPlay();
+            if (Candy.On)   // V34：新手训练营入口（没玩过时写"推荐先玩"），其余按钮往下挪
+            {
+                by = H * .43f;
+                if (Button(new Rect(x, by + 64, 340, 50), Tutorial.Done ? "新手训练营 ✓" : "新手训练营（推荐先玩）", !Tutorial.Done)) StartTutorial();
+                by += 56;
+            }
+            if (Button(new Rect(x, Candy.On ? by - 56 : by, 340, 58), "开始 · " + Match.ModeName(Match.Mode))) BeginPlay();
             // V18：四种模式循环切换（重新载入场景）
             if (Button(new Rect(x, by + 72, 340, 50), "切换模式（当前：" + Match.ModeName(Match.Mode) + "）", false)) { Match.Mode = (GameMode)(((int)Match.Mode + 1) % 5); BackToMenu(); }
             if (ToonAssets.Available && Button(new Rect(x, by + 134, 340, 50), "帽子与菜谱图鉴", false)) FoodHud.showCollection = true;
             if (Button(new Rect(x, by + 196, 340, 50), "操作说明", false)) { returnTo = Overlay.Menu; overlay = Overlay.Help; }
             if (Button(new Rect(x, by + 258, 340, 50), "设置", false)) { returnTo = Overlay.Menu; overlay = Overlay.Settings; }
             if (Button(new Rect(x, by + 320, 340, 50), "退出游戏", false)) Application.Quit();
-            Text(new Rect(x, H - 70, W - 2 * x, 26), Match.Mode == GameMode.Cook ? "抢食大作战  ·  3v3  ·  把食材送回自己队的大锅，凑成菜额外加分，也可以去偷对面的锅  ·  先到 " + Match.CookTarget + " 分获胜" : Match.Mode == GameMode.Grow ? "吃货变大  ·  6 人各自为战  ·  吃零食 +1 级，击杀 +2 级，阵亡减半  ·  时间到时最大的人获胜" : Match.FFA ? "美食大乱斗  ·  6 人各自为战  ·  阵亡 3 秒后复活  ·  捡起对手掉落的美食枪  ·  先到 " + Match.FFATarget + " 杀获胜" : "先赢 5 回合获胜  ·  攻方安装棱能炸弹，守方阻止或拆除  ·  每回合攻守互换", With(small, 15, TextAnchor.MiddleLeft), new Color(.7f, .75f, .8f));
-            Text(new Rect(x, H - 42, W - 2 * x, 22), "V17  ·  Esc 暂停  ·  设置可调整灵敏度 / 视野 / 音量 / 画质", With(tiny, 13, TextAnchor.MiddleLeft), new Color(.5f, .55f, .6f));
+            float fx = x;
+            Text(new Rect(fx, H - 70, W - fx - 40, 26), Match.Mode == GameMode.Cook ? "抢食大作战  ·  3v3  ·  把食材送回自己队的大锅，凑成菜额外加分，也可以去偷对面的锅  ·  先到 " + Match.CookTarget + " 分获胜" : Match.Mode == GameMode.Grow ? "吃货变大  ·  6 人各自为战  ·  吃零食 +1 级，击杀 +2 级，阵亡减半  ·  时间到时最大的人获胜" : Match.FFA ? "美食大乱斗  ·  6 人各自为战  ·  阵亡 3 秒后复活  ·  捡起对手掉落的美食枪  ·  先到 " + Match.FFATarget + " 杀获胜" : "先赢 5 回合获胜  ·  攻方安装棱能炸弹，守方阻止或拆除  ·  每回合攻守互换", With(small, 15, TextAnchor.MiddleLeft), new Color(.7f, .75f, .8f));
+            Text(new Rect(fx, H - 42, W - fx - 40, 22), "V17  ·  Esc 暂停  ·  设置可调整灵敏度 / 视野 / 音量 / 画质", With(tiny, 13, TextAnchor.MiddleLeft), new Color(.5f, .55f, .6f));
         }
 
         void PauseMenu(float W, float H)
@@ -1305,8 +1361,16 @@ namespace NeonSiege
             float bx = x + 40, bw = pw - 80, by = y + 112;
             if (Button(new Rect(bx, by, bw, 54), "继续游戏")) Resume();
             if (Button(new Rect(bx, by + 66, bw, 50), "设置", false)) { returnTo = Overlay.Pause; overlay = Overlay.Settings; }
+            if (Tutorial.Active)   // V34：教学关里 —— 跳过这一关 / 退出教学
+            {
+                bool fin = Tutorial.Runner != null && Tutorial.Runner.finished;
+                if (Button(new Rect(bx, by + 126, bw, 50), fin ? "回主菜单" : "跳过这一关", false)) { if (fin) BackToMenu(); else { Tutorial.Runner.Skip(); Resume(); } }
+                if (Button(new Rect(bx, by + 186, bw, 50), "退出教学", false)) BackToMenu();
+            }
+            else {
             if (Button(new Rect(bx, by + 126, bw, 50), "操作说明", false)) { returnTo = Overlay.Pause; overlay = Overlay.Help; }
             if (Button(new Rect(bx, by + 186, bw, 50), "返回主菜单", false)) BackToMenu();
+            }
             if (Button(new Rect(bx, by + 246, bw, 50), "退出游戏", false)) Application.Quit();
         }
 
@@ -1329,6 +1393,7 @@ namespace NeonSiege
                     break;
             }
             float k = Mathf.InverseLerp(min, max, v);
+            if (Candy.On) { Candy.Bar(new Rect(r.x, r.center.y - 5, r.width, 10), k, Candy.Berry); Candy.Chip(new Rect(r.x + r.width * k - 10, r.center.y - 10, 20, 20), Candy.Cream, 10, 2f); return v; }   // V29.2：珊瑚粉进度条 + 奶油旋钮
             Round(new Rect(r.x, r.center.y - 3, r.width, 6), new Color(.15f, .2f, .26f), 3);
             Round(new Rect(r.x, r.center.y - 3, r.width * k, 6), new Color(.95f, .72f, .3f), 3);
             Round(new Rect(r.x + r.width * k - 9, r.center.y - 9, 18, 18), Color.white, 9);
@@ -1338,7 +1403,7 @@ namespace NeonSiege
         void Settings(float W, float H)
         {
             Backdrop(W, H, .78f);
-            float pw = Mathf.Min(820, W - 40), ph = 790, x = (W - pw) / 2, y = (H - ph) / 2;
+            float pw = Mathf.Min(820, W - 40), ph = Mathf.Min(846, H - 20), x = (W - pw) / 2, y = (H - ph) / 2;
             PanelBox(new Rect(x, y, pw, ph), 16);
             Text(new Rect(x + 36, y + 18, pw, 50), "设置", With(title, 34, TextAnchor.MiddleLeft), Color.white);
             float ly = y + 92, lx = x + 40, sx = x + 300, sw = pw - 460;
@@ -1357,6 +1422,8 @@ namespace NeonSiege
             float vol = Slider(new Rect(sx, ly + 8, sw, 18), GameSettings.Volume, 0f, 1f);
             if (!Mathf.Approximately(vol, GameSettings.Volume)) { GameSettings.Volume = vol; AudioListener.volume = vol; }
             ly += 56;
+            Row("音乐音量", Mathf.RoundToInt(GameSettings.MusicVolume * 100) + "%");   // V31
+            GameSettings.MusicVolume = Slider(new Rect(sx, ly + 8, sw, 18), GameSettings.MusicVolume, 0f, 1f); ly += 56;
             Text(new Rect(lx, ly, 250, 34), "画质", With(normal, 19, TextAnchor.MiddleLeft), new Color(.85f, .9f, .95f));
             string[] q = { "低", "中", "高" };
             for (int i = 0; i < 3; i++)
@@ -1383,7 +1450,7 @@ namespace NeonSiege
             ly += 56;
             Text(new Rect(lx, ly, pw - 80, 26), "画质「低」关闭环境光遮蔽和泛光，阴影距离缩短，适合轻薄本。设置会自动保存。", With(small, 14, TextAnchor.MiddleLeft), new Color(.6f, .65f, .7f));
             if (Button(new Rect(x + 40, y + ph - 76, 220, 52), "恢复默认", false))
-            { GameSettings.Sensitivity = 2f; GameSettings.AdsSensitivity = 1f; GameSettings.Fov = 78f; GameSettings.Volume = .9f; GameSettings.Quality = 2; GameSettings.DamageNumbers = true; GameSettings.Tips = true; GameSettings.MinimapRotate = true; GameSettings.IngredientGuide = 0; GameSettings.Apply(); }
+            { GameSettings.Sensitivity = 2f; GameSettings.AdsSensitivity = 1f; GameSettings.Fov = 78f; GameSettings.Volume = .9f; GameSettings.MusicVolume = .7f; GameSettings.Quality = 2; GameSettings.DamageNumbers = true; GameSettings.Tips = true; GameSettings.MinimapRotate = true; GameSettings.IngredientGuide = 0; GameSettings.Apply(); }
             if (Button(new Rect(x + pw - 300, y + ph - 76, 260, 52), "保存并返回")) { GameSettings.Save(); overlay = returnTo; if (overlay == Overlay.None) ShowCursor(false); }
         }
     }

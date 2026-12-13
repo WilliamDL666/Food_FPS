@@ -244,7 +244,7 @@ namespace NeonSiege
 
             // ---------------- M91：开墙（门洞 ≥ 3.5 × 2.6 m，NavMesh 两人并排；炸开扬起 2.5 s 蛋糕粉尘挡视线；补洞宽度跟洞走）
             {
-                BreakWall wA = null; foreach (var w in ar.breakWalls) if (w != null && w.transform.position.z > 0) wA = w;
+                BreakWall wA = null; foreach (var w in ar.breakWalls) if (w != null && w.transform.position.z > 0 && (Arena.V32Root == null || !w.transform.IsChildOf(Arena.V32Root))) wA = w;   // V32：不算室内楼的蛋糕隔墙
                 var ember = A2; var rv = D3;
                 bool hole = false, dust = false, dustGone = false, lanes = false, patchW = false; float hw = 0, hh = 0, l1 = -1, l2 = -1, pw = 0;
                 if (wA != null && ember != null && rv != null)
@@ -638,7 +638,7 @@ namespace NeonSiege
             }
             // ---- 97 开墙大门 + 蛋糕粉尘（97）/ 粉尘散后（97b）
             {
-                BreakWall wA = null; foreach (var w in ar.breakWalls) if (w != null && w.transform.position.z > 0) wA = w;
+                BreakWall wA = null; foreach (var w in ar.breakWalls) if (w != null && w.transform.position.z > 0 && (Arena.V32Root == null || !w.transform.IsChildOf(Arena.V32Root))) wA = w;   // V32：不算室内楼的蛋糕隔墙
                 var ember = mate;
                 if (wA != null && ember != null)
                 {

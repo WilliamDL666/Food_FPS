@@ -72,6 +72,7 @@ namespace NeonSiege
                 rim.color = Color.white;
                 camGo.transform.localPosition = new Vector3(0, 1.02f, -2.6f); camGo.transform.LookAt(g.position + Vector3.forward * .25f);
                 cam.fieldOfView = 20;
+                if (toon) FrameGun(cam, g, 320f / 120f);   // V29.2：按模型包围盒取景，图标占满（以前固定距离，枪只占一小块）
                 yield return null;
                 gun[h.role] = Snap(cam, 320, 120); gunById[h.weapon.id] = gun[h.role];
                 Object.Destroy(g.gameObject);
@@ -88,6 +89,7 @@ namespace NeonSiege
                     pg.SetParent(studio.transform, false); pg.localPosition = new Vector3(0, 1, 0); pg.localRotation = Quaternion.Euler(0, 90, 0);
                     rim.color = Color.white; cam.fieldOfView = 16;
                     camGo.transform.localPosition = new Vector3(0, 1.02f, -2.6f); camGo.transform.LookAt(pg.position + Vector3.forward * .15f);
+                    if (ToonAssets.Available) FrameGun(cam, pg, 320f / 120f);
                     yield return null;
                     gunById[Config.Pistol.id] = Snap(cam, 320, 120);
                     Object.Destroy(pg.gameObject);
@@ -95,6 +97,15 @@ namespace NeonSiege
             }
             Object.Destroy(studio);
             Ready = true;
+        }
+
+        static void FrameGun(Camera cam, Transform g, float aspect)
+        {
+            var rs = g.GetComponentsInChildren<Renderer>(); if (rs.Length == 0) return;
+            Bounds b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+            float tanV = Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad);
+            float dist = Mathf.Max(b.extents.y / tanV, b.extents.x / (tanV * aspect)) * 1.12f + b.extents.z;
+            cam.transform.position = b.center - Vector3.forward * dist + Vector3.up * dist * .04f; cam.transform.LookAt(b.center);
         }
 
         static Texture2D Snap(Camera cam, int w, int h)

@@ -103,6 +103,7 @@ namespace NeonSiege
             Splat(point, normal, th.splat, th.splatSize * (w != null && w.pellets > 1 ? .8f : 1f));
             Fx.Burst(point, normal, th.splat, 6, 2.2f, .045f, .45f, 1.2f);
             if (Random.value < .6f) Sfx.Play("food_splat", point, .5f, Random.Range(.9f, 1.15f), 1f, 28f);
+            V28Fx.Impact(point, normal, w);   // V28：冲击圈 + 食物碎块
         }
     }
 

@@ -689,13 +689,12 @@ namespace NeonSiege
         public static void GumCheck(NoiseField n)
         {
             if (n == null || n.owner == null || Arena.I == null || Match.I == null) return;
-            if (n.owner.team == Match.I.DefendingTeam) return;   // 监控是守方的
             foreach (var c in Arena.I.cams)
             {
-                if (c == null || !c.Working || Gummed(c)) continue;
+                if (c == null || !c.Working || Gummed(c) || c.Team == n.owner.team) continue;   // V30：只糊对面的监控
                 if (Links.Flat(c.transform.position, n.transform.position) > Config.NoiseRadius + .5f) continue;
                 gum[c] = n; V25.Hijack(c, n.owner);   // V25：糖丝接管监控（反过来偷看守方）
-                Links.Trigger(LinkKind.CamGum, n.owner, c.transform.position, "守方监控被棉花糖糊住 · 迷雾散掉前看不见");
+                Links.Trigger(LinkKind.CamGum, n.owner, c.transform.position, Config.TeamName(c.Team) + "的监控被棉花糖糊住 · 迷雾散掉前看不见");
             }
         }
 

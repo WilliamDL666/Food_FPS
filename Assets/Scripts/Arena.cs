@@ -7,7 +7,7 @@ namespace NeonSiege
     // 「霓城 · 旧港夜市街区」爆破图（约 144×100 m）。
     // 攻方出生在西侧停车场，守方出生在东侧；A 点＝东北货运广场，B 点＝东南工厂车间。
     // 路线：北长街→A、夜市主街→中庭→A/B、A/B 连廊（卷帘门）、南工厂通道→B。
-    public class Arena : MonoBehaviour
+    public partial class Arena : MonoBehaviour
     {
         public static Arena I;
         public const float HalfX = 72f, HalfZ = 50f;
@@ -138,6 +138,7 @@ namespace NeonSiege
             var ground = Box("地面 · 沥青路", new Vector3(0, -.25f, 0), new Vector3(HalfX * 2 + 60, .5f, HalfZ * 2 + 60), asphalt, false);
             ground.GetComponent<Renderer>().receiveShadows = true;
             Buildings();
+            if (ToonAssets.Available) V32Interiors();   // V32：3 栋楼能进去（两层）+ 3 座可炸二楼桥（新东西挪到 Arena 层级外）
             V22Buildings();    // V22 第二期：寿司吧 / 糖果铺 / 冰柜仓（长街错位建筑）+ 东通道奶茶亭
             Spawns();
             MidStreet();
@@ -159,6 +160,7 @@ namespace NeonSiege
             RoadDecals();
             WallGrime();
             FoodCity();
+            if (ToonAssets.Available) V32PostBuild();   // V32：清掉实心楼体里面的旧装饰 + 挡门检查
             BuildNavMesh();
             Dynamic();
             DefineRoutes();
@@ -188,6 +190,7 @@ namespace NeonSiege
             moon.shadows = LightShadows.Soft; moon.shadowStrength = .55f;
             moon.transform.rotation = Quaternion.Euler(52, -40, 0);
             RenderSettings.sun = moon;
+            if (ToonAssets.Available) V31.DuskLighting(moon);   // V31：黄昏夜市（烘焙也走这里）
             QualitySettings.shadowDistance = 80; QualitySettings.shadows = ShadowQuality.All;
             QualitySettings.shadowResolution = ShadowResolution.High; QualitySettings.pixelLightCount = 8;
         }
@@ -1299,7 +1302,7 @@ namespace NeonSiege
             Sign("药房24H", new Vector3(-50, 6.5f, 9.3f), 180, new Color(.3f, 1f, .5f), .8f, true);
             Sign("网吧", new Vector3(-26, 7f, 9.3f), 180, new Color(.2f, .8f, 1f), 1f, true);
             Sign("旧港夜市", new Vector3(-6, 8f, 9.3f), 180, new Color(1f, .25f, .7f), 1f, true);
-            Sign("机械维修", new Vector3(-40, 6.5f, -9.3f), 0, new Color(1f, .6f, .2f), .8f, true);
+            Sign("机械维修", new Vector3(ToonAssets.Available ? -46.5f : -40, 6.5f, -9.3f), 0, new Color(1f, .6f, .2f), .8f, true);
             Sign("义体改造", new Vector3(-14, 7f, -9.3f), 0, new Color(.8f, .3f, 1f), .9f, true);
             Sign("旧港夜市 · 主街", new Vector3(-21, 10.5f, 9.4f), 180, new Color(1f, .25f, .7f), 1.2f);
             // V8：取消檐口霓虹灯带
@@ -2189,7 +2192,11 @@ namespace NeonSiege
         {
             var sources = new List<NavMeshBuildSource>();
             var bounds = new Bounds(new Vector3(0, 4, 0), new Vector3(HalfX * 2 + 2, 16, HalfZ * 2 + 2));
+            // V30：蒸汽阀 / 曼妥思每回合换位置 → 不烘进寻路网格，改用 NavMeshObstacle 动态挖洞（V30.Dress 里加）
+            var movable = new List<Collider>();
+            foreach (var mb in GetComponentsInChildren<MonoBehaviour>()) if (mb != null && (mb.GetType() == typeof(SteamValve) || mb is MentosPile)) foreach (var c in mb.GetComponentsInChildren<Collider>()) if (c.enabled) { c.enabled = false; movable.Add(c); }
             NavMeshBuilder.CollectSources(bounds, ~0, NavMeshCollectGeometry.PhysicsColliders, 0, new List<NavMeshBuildMarkup>(), sources);
+            foreach (var c in movable) c.enabled = true;
             var settings = NavMesh.GetSettingsByID(0);
             settings.agentRadius = .42f; settings.agentHeight = 1.8f; settings.agentClimb = .45f; settings.agentSlope = 40;
             settings.overrideVoxelSize = true; settings.voxelSize = .16f;
@@ -2227,8 +2234,17 @@ namespace NeonSiege
             routes["南小巷B"] = Cat(N(V(-52, -5), V(-33, -6.5f), V(-33, -18), V(-33, -24), V(-29, -32.6f), V(-20, -38.5f)), gateS);
             routes["奶油平台B"] = N(V(-52, 4), V(-28, 4), V(-13.5f, 3.5f), V(8.5f, 2.4f), V(18.5f, 2.4f, CreamTop), V(19.8f, -3.8f, CreamTop), V(25, -9.5f), V(27, -12), V(29, -16), V(29, -21), SiteB);
             routes["北巷转B"] = Cat(N(V(-52, 5), V(-14, 7.5f), V(-2, 12), V(-2, 21), V(-1, 32.5f), V(-2, 21), V(-2, 0), V(-2, -20), V(-1.5f, -32)), gateS);
+            if (ToonAssets.Available && InteriorRects.Count > 0)   // V32：穿室内楼 / 走二楼桥的路线（电脑原来只走街道，室内击杀只有 1%）
+            {
+                float T = FloorTop;
+                routes["甜品工坊A"] = Cat(N(V(-52, 4), V(-52, 8.6f), V(-52, 13.5f), V(-41.5f, 15.5f), V(-30, 15), V(-26, 12.8f), V(-21, 12.8f), V(-21, 20), V(-21, 32.5f), V(-20, 38.5f)), gateN);
+                routes["威化饼桥A"] = Cat(N(V(-52, -4), V(-52, -8.6f), V(-52, -14), V(-52.5f, -20), V(-54.9f, -28.5f), V(-54.9f, -21, T), V(-47, -13, T), V(-40, -8, T), V(-40, 0, T), V(-40, 8, T), V(-36, 18, T), V(-25.3f, 23.5f, T), V(-25.3f, 15.6f), V(-26, 12.8f), V(-21, 12.8f), V(-21, 20), V(-21, 32.5f), V(-20, 38.5f)), gateN);
+                routes["奶茶店A"] = Cat(westN, N(V(.5f, 41), V(7.5f, 41.5f), V(14, 37.5f), V(18.5f, 35.5f), V(18.5f, 32), V(16.8f, 24.5f), V(15.2f, 32, T), V(22, 31.5f, T), V(27.5f, 31.5f, T), V(30.5f, 31.5f, T), V(33f, 31.5f, T), V(39f, 31.5f), SiteA));
+                routes["火锅楼B"] = Cat(N(V(-52, -5), V(-46, -8.6f), V(-46, -14), V(-45.5f, -20), V(-44, -26), V(-40, -31.5f), V(-29, -32.6f), V(-20, -38.5f)), gateS);
+                routes["饼干桥B"] = Cat(N(V(-52, -5), V(-52, -8.6f), V(-52, -14), V(-52.5f, -20), V(-54.9f, -28.5f), V(-54.9f, -21, T), V(-40, -20, T), V(-34, -20, T), V(-30.8f, -20, T), V(-30.8f, -23, T), V(-30.8f, -31), V(-20, -38.5f)), gateS);
+            }
             anchors[0] = ToonAssets.Available
-                ? new[] { new Vector3(42.5f, 0, 37.3f), new Vector3(45.3f, 0, 24.5f), new Vector3(33, 0, 31), new Vector3(30, 0, 36), new Vector3(33.5f, 2f, 26.5f) }   // V22：A 点汉堡平台顶
+                ? new[] { new Vector3(42.5f, 0, 37.3f), new Vector3(45.3f, 0, 24.5f), new Vector3(33, 0, 31), new Vector3(30, 0, 36), new Vector3(33.5f, 2f, 26.5f), new Vector3(30.5f, FloorTop, 31f), new Vector3(23f, FloorTop, 29f) }   // V22：A 点汉堡平台顶；V32：观景台 + 奶茶店二楼
                 : new[] { new Vector3(42.5f, 0, 37.3f), new Vector3(45.3f, 0, 24.5f), new Vector3(33, 0, 31), new Vector3(30, 0, 36) };
             anchors[1] = new[] { new Vector3(44.8f, 0, -38.3f), new Vector3(38, 0, -21.3f), new Vector3(33, 0, -30), new Vector3(31, 0, -42) };
             anchors[2] = new[] { new Vector3(26, 0, 8), new Vector3(26, 0, -8), new Vector3(28, 0, 0), new Vector3(21.5f, CreamTop, -2.5f), new Vector3(18, CreamTop, 1) };   // 中庭 + 奶油平台
@@ -2279,6 +2295,8 @@ namespace NeonSiege
             foreach (var sp in IngredientSpot.All.ToArray()) sp.ResetRound();
             foreach (var ip in IngredientPickup.Live.ToArray()) if (ip != null && ip.spot == null) Destroy(ip.gameObject);
             foreach (var dc in DeliveryCrate.Live.ToArray()) if (dc != null) Destroy(dc.gameObject);
+            foreach (var bs in Bridges) if (bs != null) bs.ResetRound();   // V32：桥复原
+            V30.RoundReset();   // V30：清掉放下的监控 / 监控道具，道具换位置，重新刷监控道具
         }
 
         public bool IsBuildLegal(Vector3 p)

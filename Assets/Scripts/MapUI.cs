@@ -723,6 +723,7 @@ namespace NeonSiege
         static void Txt(Rect r, string s, GUIStyle st, Color c, bool shadow = true)
         {
             s = ToonAssets.FoodText(s);
+            if (shadow && Candy.Txt(r, s, st, c)) return;
             var o = st.normal.textColor;
             if (shadow) { st.normal.textColor = new Color(0, 0, 0, .7f * c.a); GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), s, st); }
             st.normal.textColor = c; GUI.Label(r, s, st); st.normal.textColor = o;
@@ -1000,7 +1001,7 @@ namespace NeonSiege
         static void More(MapView v, Fighter p)
         {
             var A = Arena.I;
-            foreach (var c in A.cams) if (c != null) MapGL.Disc(v.Map(c.transform.position), 3.5f, c.Working ? new Color(1f, .3f, .55f) : new Color(.4f, .4f, .4f));
+            foreach (var c in A.cams) if (c != null && p != null && (c.Team == p.team || V25.HijackedBy(c) == p.team)) MapGL.Disc(v.Map(c.transform.position), 3.5f, c.Working ? new Color(1f, .3f, .55f) : new Color(.4f, .4f, .4f));
             foreach (var pb in A.powerBoxes) if (pb != null) MapGL.Disc(v.Map(pb.transform.position), 3.5f, pb.Dark ? new Color(.4f, .4f, .4f) : new Color(1f, .9f, .3f));
             foreach (var b in A.barrels) if (b != null && b.GetComponent<Collider>().enabled) MapGL.Disc(v.Map(b.transform.position), 3f, new Color(1f, .4f, .3f));
             foreach (var g in A.glass) if (g != null && g.GetComponent<Collider>().enabled) MapGL.Disc(v.Map(g.transform.position), 3f, new Color(.6f, .85f, 1f));

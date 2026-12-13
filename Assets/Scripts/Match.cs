@@ -107,6 +107,9 @@ namespace NeonSiege
             LinkPlus.Dress(arena);         // V23 d：开大火旋钮 / 威化坡道点 / 酱料点（同样建在 Arena 层级外）
             V24.Dress(arena);              // V24：冰淇淋冰柜 / 爆米花机 / 巨型甜甜圈（同样建在 Arena 层级外）
             V26.DressMap(arena);           // V26：蒸笼门 / 北烤串巷细节（建在 Arena 层级外）
+            V31.Dress(arena);              // V31：地面分区 / 灯串 / 夜市街具（建在 Arena 层级外）
+            V33.Dress(arena);              // V33：楼面装饰（店面 / 遮阳棚 / 阳台 / 空调外机 / 招牌）
+            V30.Dress(arena);              // V30：监控道具 + 道具随机位置（记下原位、算候选点）
             GameSettings.Apply();
             Time.timeScale = 1;
             gameObject.AddComponent<Ambience>();
@@ -535,7 +538,7 @@ namespace NeonSiege
             if (bomb == BombState.Planted && f.team == DefendingTeam && held && Vector3.Distance(f.transform.position, bombPos) <= Config.DefuseRange)
             {
                 if (defuser != null && defuser != f && defuser.alive && defuser.bombBusy) return false;
-                if (defuser != f) { defuser = f; defuseProgress = 0; Sfx.Play("computerNoise", bombPos, 1f, .8f, 1f, 30f); Feed(Config.TeamName(f.team) + " " + f.Hero.name + " 正在拆除炸弹！", new Color(.4f, .8f, 1f)); }
+                if (defuser != f) { defuser = f; defuseProgress = 0; Sfx.Play(ToonAssets.Available ? "food_defuse_blow" : "computerNoise", bombPos, 1f, ToonAssets.Available ? 1f : .8f, 1f, 30f); Feed(Config.TeamName(f.team) + " " + f.Hero.name + " 正在拆除炸弹！", new Color(.4f, .8f, 1f)); }
                 f.bombBusy = true;
                 defuseProgress += dt;
                 if (defuseProgress >= Config.DefuseTime) Defused(f);
@@ -546,7 +549,7 @@ namespace NeonSiege
                 if (planter != f) { planter = f; plantProgress = 0; Sfx.Play("switch", f.transform.position, 1f, .6f, 1f, 30f); }
                 f.bombBusy = true;
                 plantProgress += dt;
-                if (Mathf.Repeat(plantProgress, .5f) < dt) Sfx.Play("tick", f.transform.position, .8f, 1.4f, 1f, 25f);
+                if (Mathf.Repeat(plantProgress, .5f) < dt) Sfx.Play(ToonAssets.Available ? "food_candle_tick" : "tick", f.transform.position, .8f, 1.4f, 1f, 25f);
                 if (plantProgress >= Config.PlantTime) Plant(f);
                 return true;
             }
@@ -573,6 +576,7 @@ namespace NeonSiege
             bombObject = go.AddComponent<BombObject>(); bombObject.Build();
             Feed("⚠ 棱能炸弹已安装在 " + (plantedSite == 0 ? "A" : "B") + " 点！" + Config.BombTimer + " 秒后引爆", new Color(1f, .35f, .2f));
             Sfx.Ui("maximize", .7f, .7f);
+            if (ToonAssets.Available) Sfx.Play("food_cake_plant", bombPos, 1f, 1f, 1f, 60f);   // V31：拍蛋糕 + 点蜡烛
             foreach (var b in fighters) if (b.TryGetComponent(out Bot bot)) bot.Hear(f, bombPos, 3f);
         }
 
@@ -580,7 +584,7 @@ namespace NeonSiege
         {
             bomb = BombState.Defused; f.bombBusy = false; f.stats.defuses++;
             if (bombObject != null) bombObject.Defuse();
-            Sfx.Play("forceField", bombPos, 1f, .6f, 1f, 60f);
+            Sfx.Play(ToonAssets.Available ? "food_defused" : "forceField", bombPos, 1f, ToonAssets.Available ? 1f : .6f, 1f, 60f);
             EndRound(DefendingTeam, "炸弹已拆除");
         }
 
@@ -938,7 +942,7 @@ namespace NeonSiege
             float t = m.bombTimer;
             timer.text = t.ToString("0.0");
             float interval = Mathf.Lerp(.12f, 1f, t / Config.BombTimer);
-            if (Time.time >= nextBeep) { nextBeep = Time.time + interval; Sfx.Play("tick", transform.position, 1f, t < 10 ? 2f : 1.5f, 1f, 50f); lamp.intensity = 6; }
+            if (Time.time >= nextBeep) { nextBeep = Time.time + interval; Sfx.Play(ToonAssets.Available ? "food_candle_tick" : "tick", transform.position, 1f, t < 10 ? 1.25f : 1f, 1f, 50f); if (ToonAssets.Available && t < 10 && Mathf.Repeat(t, 1f) < interval) Sfx.Play("food_last_ten", transform.position, .7f, 1f, 1f, 60f); lamp.intensity = 6; }
             lamp.intensity = Mathf.MoveTowards(lamp.intensity, .5f, Time.deltaTime * 20);
         }
     }

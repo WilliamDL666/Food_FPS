@@ -97,6 +97,18 @@ namespace NeonSiege
                 return additive;
             }
         }
+        // V28 第三轮（技能特效）：美食模式画面是亮粉彩色，Additive 叠上去只会发白看不见 → 默认改成正常透明混合的卡通圆点（带深色描边）+ 更饱和的颜色
+        public static bool Pastel { get { return ToonAssets.Available; } }
+        public static int PastelBursts, PastelLines;   // 测试读
+        static Material lineMat, lineDark;
+        public static Material LineMat { get { if (lineMat == null) lineMat = new Material(Shader.Find("Sprites/Default")) { name = "V28 实色线", renderQueue = 3101 }; return lineMat; } }
+        static Material LineDark { get { if (lineDark == null) lineDark = new Material(Shader.Find("Sprites/Default")) { name = "V28 描边线", renderQueue = 3100 }; return lineDark; } }
+        public static Color Pop(Color c)
+        {
+            Color.RGBToHSV(c, out float h, out float s, out float v);
+            if (s < .12f) return c;   // 白色 / 奶油色保持原样（靠描边拉开）
+            var o = Color.HSVToRGB(h, Mathf.Clamp01(s * 1.25f + .12f), Mathf.Min(1f, v)); o.a = c.a; return o;
+        }
         public static Material Smoke
         {
             get
@@ -134,7 +146,8 @@ namespace NeonSiege
             var go = new GameObject("tracer");
             var lr = go.AddComponent<LineRenderer>();
             lr.positionCount = 2; lr.SetPosition(0, from); lr.SetPosition(1, to);
-            lr.material = Additive; lr.startWidth = width; lr.endWidth = width * .5f;
+            if (Pastel) { color = Pop(color); PastelLines++; }
+            lr.material = Pastel ? LineMat : Additive; lr.startWidth = width; lr.endWidth = width * .5f;
             lr.startColor = color; lr.endColor = new Color(color.r, color.g, color.b, 0f);
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             go.AddComponent<FadeLine>();
@@ -142,6 +155,7 @@ namespace NeonSiege
 
         public static ParticleSystem Burst(Vector3 pos, Vector3 normal, Color color, int count, float speed, float size, float life, float gravity = .6f, Material mat = null)
         {
+            if (mat == null && Pastel) { color = Pop(color); mat = V28Fx.Dot; PastelBursts++; }
             var go = new GameObject("burst");
             go.transform.position = pos;
             go.transform.rotation = Quaternion.LookRotation(normal.sqrMagnitude > .01f ? normal : Vector3.up);
@@ -229,9 +243,16 @@ namespace NeonSiege
         {
             var go = new GameObject("冲击波");
             go.transform.position = pos + Vector3.up * .1f;
-            var lr = go.AddComponent<LineRenderer>(); lr.material = Additive; lr.loop = true; lr.positionCount = 48; lr.useWorldSpace = false;
+            if (Pastel) { c = Pop(c); PastelLines++; }
+            var lr = go.AddComponent<LineRenderer>(); lr.material = Pastel ? LineMat : Additive; lr.loop = true; lr.positionCount = 48; lr.useWorldSpace = false;
             lr.startColor = lr.endColor = c; lr.startWidth = lr.endWidth = .35f;
             var w = go.AddComponent<Wave>(); w.radius = radius; w.time = time;
+            if (Pastel)   // 外面再套一圈深色描边（宽一点、画在底下），亮地面上才看得出
+            {
+                var o = new GameObject("描边"); o.transform.SetParent(go.transform, false); o.transform.localPosition = Vector3.down * .01f;
+                var ol = o.AddComponent<LineRenderer>(); ol.material = LineDark; ol.loop = true; ol.positionCount = 48; ol.useWorldSpace = false;
+                ol.startColor = ol.endColor = Color.Lerp(c, Color.black, .6f); ol.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; w.outline = ol;
+            }
         }
 
         public static void Explosion(Vector3 pos, float radius)
@@ -277,15 +298,17 @@ namespace NeonSiege
 
     public class Wave : MonoBehaviour
     {
-        public float radius = 5, time = .45f; float t; LineRenderer lr;
+        public float radius = 5, time = .45f; float t; LineRenderer lr; public LineRenderer outline;
         void Start() { lr = GetComponent<LineRenderer>(); }
         void Update()
         {
-            t += Time.deltaTime; float k = t / time;
+            t += Mathf.Min(Time.deltaTime, 1f / 45f); float k = t / time;   // V28：卡顿时按帧走，保证看得到
             if (k >= 1) { Destroy(gameObject); return; }
             float r = radius * Mathf.Sqrt(k);
-            for (int i = 0; i < 48; i++) { float a = i / 48f * Mathf.PI * 2; lr.SetPosition(i, new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r)); }
-            Color c = lr.startColor; c.a = 1 - k; lr.startColor = lr.endColor = c; lr.startWidth = lr.endWidth = .4f * (1 - k) + .05f;
+            for (int i = 0; i < 48; i++) { float a = i / 48f * Mathf.PI * 2; lr.SetPosition(i, new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r)); if (outline != null) outline.SetPosition(i, new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r)); }
+            float fade = k < .5f ? 1f : 1f - (k - .5f) / .5f, wd = .4f * (1 - k) + .05f;
+            Color c = lr.startColor; c.a = outline != null ? fade : 1 - k; lr.startColor = lr.endColor = c; lr.startWidth = lr.endWidth = wd;
+            if (outline != null) { Color o = outline.startColor; o.a = fade * .8f; outline.startColor = outline.endColor = o; outline.startWidth = outline.endWidth = wd + .1f; }
         }
     }
 
@@ -295,7 +318,7 @@ namespace NeonSiege
         void Start() { lr = GetComponent<LineRenderer>(); }
         void Update()
         {
-            t += Time.deltaTime;
+            t += Mathf.Min(Time.deltaTime, 1f / 45f);
             if (t >= Life) { Destroy(gameObject); return; }
             Color c = lr.startColor; c.a = 1f - t / Life; lr.startColor = c;
         }
@@ -356,7 +379,7 @@ namespace NeonSiege
             {
                 var th = FoodFx.For(owner.W);
                 b.food = FoodFx.AmmoModel(owner.W);
-                if (b.food != null) { b.food.transform.position = visualStart; b.food.transform.rotation = Quaternion.LookRotation(dir); b.spinAxis = Random.onUnitSphere; }
+                if (b.food != null) { b.food.transform.position = visualStart; b.food.transform.rotation = Quaternion.LookRotation(dir); b.spinAxis = Random.onUnitSphere; V28Fx.Trail(b.food, owner.W); }   // V28：渐细酱汁尾巴 + 发光芯
                 b.streak.material = FoodFx.TrailMaterial;
                 float w2 = owner.W.pellets > 1 ? .025f : .05f;
                 b.streak.startWidth = w2; b.streak.endWidth = w2 * .2f;

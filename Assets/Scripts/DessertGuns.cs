@@ -144,7 +144,7 @@ namespace NeonSiege
                 case "BR-5": muzzleZ = ChocoBar(t); top = .065f; break;
                 default: muzzleZ = Lollipop(t); top = .05f; break;
             }
-            float scale = firstPerson ? .62f : 1f;
+            float scale = firstPerson ? V28.FpScale(w.id) : 1f;   // V28：每把枪自己的第一人称缩放（旧版统一 .62）
             t.localScale = Vector3.one * scale;
             parts.muzzle = new GameObject("枪口").transform; parts.muzzle.SetParent(pivot, false); parts.muzzle.localPosition = new Vector3(0, muzzleY * scale, muzzleZ * scale);
             parts.eject = new GameObject("抛壳口").transform; parts.eject.SetParent(pivot, false); parts.eject.localPosition = new Vector3(.03f, .04f, .08f) * scale;

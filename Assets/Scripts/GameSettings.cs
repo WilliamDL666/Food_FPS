@@ -6,7 +6,7 @@ namespace NeonSiege
     // Player-facing options, persisted with PlayerPrefs. Edited in the 设置 screen (GameUI.Settings).
     public static class GameSettings
     {
-        public static float Sensitivity = 2f, AdsSensitivity = 1f, Fov = 78f, Volume = .9f;
+        public static float Sensitivity = 2f, AdsSensitivity = 1f, Fov = 78f, Volume = .9f, MusicVolume = .7f;   // V31：音乐单独调
         public static int Quality = 2;   // 0 低 · 1 中 · 2 高
         public static bool DamageNumbers = true;
         public static bool Tips = true;   // V21：首次提示卡（新手提示），默认开启，可在设置里关掉
@@ -21,7 +21,7 @@ namespace NeonSiege
             Sensitivity = PlayerPrefs.GetFloat("ns_sens", 2f);
             AdsSensitivity = PlayerPrefs.GetFloat("ns_ads", 1f);
             Fov = PlayerPrefs.GetFloat("ns_fov", 78f);
-            Volume = PlayerPrefs.GetFloat("ns_vol", .9f);
+            Volume = PlayerPrefs.GetFloat("ns_vol", .9f); MusicVolume = PlayerPrefs.GetFloat("ns_music", .7f);
             Quality = PlayerPrefs.GetInt("ns_quality", 2);
             DamageNumbers = PlayerPrefs.GetInt("ns_dmgnum", 1) == 1;
             EnemyOutline = PlayerPrefs.GetFloat("ns_outline", 1f);
@@ -33,7 +33,7 @@ namespace NeonSiege
         public static void Save()
         {
             PlayerPrefs.SetFloat("ns_sens", Sensitivity); PlayerPrefs.SetFloat("ns_ads", AdsSensitivity);
-            PlayerPrefs.SetFloat("ns_fov", Fov); PlayerPrefs.SetFloat("ns_vol", Volume);
+            PlayerPrefs.SetFloat("ns_fov", Fov); PlayerPrefs.SetFloat("ns_vol", Volume); PlayerPrefs.SetFloat("ns_music", MusicVolume);
             PlayerPrefs.SetInt("ns_quality", Quality); PlayerPrefs.SetInt("ns_dmgnum", DamageNumbers ? 1 : 0); PlayerPrefs.SetFloat("ns_outline", EnemyOutline); PlayerPrefs.SetInt("ns_tips", Tips ? 1 : 0);
             PlayerPrefs.SetInt("ns_maprot", MinimapRotate ? 1 : 0); PlayerPrefs.SetInt("ns_ingguide", IngredientGuide);
             PlayerPrefs.Save();

@@ -451,6 +451,7 @@ namespace NeonSiege
         }
         static void Shadowed(Rect r, string s, GUIStyle g, Color c)
         {
+            if (Candy.Txt(r, s, g, c)) return;
             var o = GUI.color; GUI.color = new Color(.1f, .05f, .08f, c.a * .85f); GUI.Label(new Rect(r.x + 1.5f, r.y + 2, r.width, r.height), s, g); GUI.color = c; GUI.Label(r, s, g); GUI.color = o;
         }
         public static void FoodIcon(Rect r, FoodForm fm, float a)

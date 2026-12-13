@@ -555,6 +555,9 @@ namespace NeonSiege
     public class SecurityCam : MonoBehaviour, IDamageable
     {
         public float yawCenter; bool broken;
+        // V30：监控可以由任何一方捡起来放。team = 放置者的队伍；-1 = 旧的固定监控（永远属于本回合守方）
+        public int team = -1; public bool placed; public Fighter placedBy;
+        public int Team { get { return team >= 0 ? team : Match.I != null ? Match.I.DefendingTeam : 0; } }
         public Transform Head { get { return head; } }   // V25：看监控画面 / 扇形
         public bool Working { get { return !broken; } } Transform head; Light lamp; LineRenderer cone;
         public void Build()
@@ -576,11 +579,12 @@ namespace NeonSiege
         {
             if (broken) return false;
             if (V25.HijackedBy(this) >= 0 && source != null && source.team != V25.HijackedBy(this)) { V25.EndHijack(this, source); return true; }   // V25：守方打掉接管监控的糖丝（监控本身不坏）
-            if (source != null && Match.I != null && source.team == Match.I.DefendingTeam) return false;
+            if (source != null && Match.I != null && source.team == Team) return false;   // V30：自己队的监控打不坏
             broken = true; head.gameObject.SetActive(false); V26.CandyBreak(head.position);   // V26：糖壳碎裂
             Fx.Burst(head.position, Vector3.down, new Color(1f, .8f, .4f), 25, 4, .05f, .6f, 1);
             Sfx.Play("impactMetal", head.position, 1f, 1.4f);
-            if (Match.I != null) Match.I.Feed("守方监控被摧毁");
+            if (Match.I != null) Match.I.Feed(placed ? Config.TeamName(Team) + "的监控被打掉了" : "守方监控被摧毁");
+            if (placed) V30.CamBroken(this, source);
             return true;
         }
         void Update()
@@ -597,7 +601,7 @@ namespace NeonSiege
             Vector3 eye = head.position;
             foreach (var f in Match.I.fighters)
             {
-                if (!f.alive || f.team == Match.I.DefendingTeam) continue;
+                if (!f.alive || f.team == Team) continue;
                 Vector3 to = f.Chest - eye;
                 if (to.magnitude > 28f || Vector3.Angle(head.forward, to) > 35f) continue;
                 if (Time.time < f.hiddenFromScanUntil) continue;

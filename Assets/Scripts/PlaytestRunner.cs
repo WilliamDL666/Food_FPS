@@ -540,6 +540,10 @@ namespace NeonSiege
                 yield return V25Tests.Run(Check);                    // V25：奶茶机 / 变身 / 监控 / 干员加料 / 数据（M115 起，V25Tests.cs）
                 yield return V26Tests.Run(Check);                    // V26：上版遗留 + 说好没做完的（M121 起，V26Tests.cs）
                 yield return V27Tests.Run(Check);                    // V27：平衡 —— FS-12 / 电脑躲炸弹 / 炸弹警告（M129 起，V27Tests.cs）
+                yield return V28Tests.Run(Check);
+                V29Tests.Check(Check);
+                yield return V30Tests.Run(Check);
+                yield return V31Tests.Run(Check);                    // V31–V33：音乐 / 室内桥 / 楼面（M142–M144，V31Tests.cs）
                 if (ToonAssets.Available) yield return V23PolishTests();   // V23 打磨：大招远景 / 可乐喷泉 / 食材光柱 / 左手道具 / 大地图（M77）
                 m.roundClock = Config.RoundTime; m.phase = Phase.Live;   // V17 的新测试较长，重置回合时钟，免得后面的测试撞上超时
             }
@@ -717,6 +721,7 @@ namespace NeonSiege
             Place(c2, m.bombPos + Vector3.up * .05f, 0);
             yield return null; yield return null;
             Check("B07", "携带者阵亡炸弹掉落，攻方队友可拾取", dropped && m.BombCarrier == c2 && m.bomb == BombState.Carried, "掉落=" + dropped + "，拾取者=" + (m.BombCarrier != null ? m.BombCarrier.Hero.name : "无"));
+            yield return V31Tests.RunTutorial(Check);                 // V34：新手训练营（M145）—— 会冻结 / 挪走电脑，所以放在所有测试最后
 
             report.AppendLine();
             report.AppendLine("合计：" + passed + " 项通过，" + failed + " 项未通过。");
@@ -1115,6 +1120,24 @@ namespace NeonSiege
                 if (p != null) yield return LinkTests.Shots(dir, Grab);
                 Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
             }
+            if (System.Environment.CommandLine.Contains("-neonUiShots"))   // V29：只拍界面截图（200–211）
+            {
+                yield return new WaitForSeconds(1f);
+                yield return V29Tests.Shots(dir, Grab);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
+            if (System.Environment.CommandLine.Contains("-neonSceneShots"))   // V31–V34：场景 / 室内 / 桥 / 训练营（215–226）
+            {
+                yield return new WaitForSeconds(1f);
+                yield return V31Tests.Shots(dir, Grab);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
+            if (System.Environment.CommandLine.Contains("-neonGunShots"))   // V28：只拍枪械截图（调构图用）
+            {
+                yield return new WaitForSeconds(1f);
+                if (p != null) yield return V28Tests.Shots(dir, Grab);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
             Place(Other(1, 0), new Vector3(-24, .05f, 4), -100);
             Place(Other(1, 1), new Vector3(-22, .05f, 6.5f), -70);
             Place(Other(0, 1), new Vector3(-27, .05f, 2.2f), 60);
@@ -1298,6 +1321,7 @@ namespace NeonSiege
             if (p != null) yield return V25Tests.Shots(dir, Grab);     // V25：变身外壳 / 监控扇形 / 看监控 / 回合战报 / 蛋糕影子（120–126，V25Tests.cs）
             if (p != null) yield return V26Tests.Shots(dir, Grab);     // V26：枪皮肤 / 准星提示 / 糖果眼睛 / 传菜走廊 / 蒸笼门 / 烤串巷 / 爆米花近景 / 坡道（130–144，V26Tests.cs）
             if (p != null) yield return V27Tests.Shots(dir, Grab);     // V27：炸弹警告（145）
+            if (p != null) yield return V28Tests.Shots(dir, Grab);     // V28：7 把枪第一人称 + 换弹 / 挂机 / 后坐 / 拔枪瞬间（150–163）
             // V9 menus
             m.ui.preview = 1; for (int f = 0; f < 3; f++) yield return null;
             yield return Grab(System.IO.Path.Combine(dir, "17_main_menu.png"));
@@ -1389,6 +1413,7 @@ namespace NeonSiege
             var m = Match.I; var ar = m.arena; m.phase = Phase.Live; m.roundClock = Config.RoundTime;
             int att = m.AttackingTeam, def = m.DefendingTeam;
             foreach (var sh in ar.shutters) sh.ResetRound();
+            foreach (var bs in Arena.Bridges) if (bs != null) bs.ResetRound(); yield return null; yield return null;   // V32：前面测试的爆炸可能炸断了桥（桥上的路线会断）
             ClearFire(); Skills.ClearRound();
             yield return new WaitForSeconds(.3f);
             const float T = Arena.CreamTop;
@@ -1691,7 +1716,7 @@ namespace NeonSiege
 
             // ---------------- M50：开墙（纸杯粘在蛋糕墙 2.9 m 高处：不联动时炸不到地面、走不过去；联动时落点正下方开出门洞、NavMesh 能过；破口能被铆钉补）
             var ember = NpcOr(att, 2); Hush(ember); if (ember.role != Role.Ember) ember.ChangeRole(Role.Ember);
-            BreakWall wA = null; foreach (var w in ar.breakWalls) if (w != null && w.transform.position.z > 0) wA = w;
+            BreakWall wA = null; foreach (var w in ar.breakWalls) if (w != null && w.transform.position.z > 0 && (Arena.V32Root == null || !w.transform.IsChildOf(Arena.V32Root))) wA = w;   // V32：不算室内楼的蛋糕隔墙
             bool baseNo = false, link50 = false, rivetCan = false; float pathBefore = -1, pathAfter = -1, holeW = 0, holeH = 0; int brLinks0 = Links.Total[4];
             if (wA != null)
             {
@@ -1961,6 +1986,7 @@ namespace NeonSiege
             {
                 if (kind == 5 && !ToonAssets.Available) break;   // 大招只在美食模式
                 ClearFire();
+                foreach (var bs in Arena.Bridges) if (bs != null) bs.ResetRound();   // V32：前一种死法的爆炸可能炸断了头顶的威化饼桥，碎块会挡住近战
                 Vector3 at = basePos + new Vector3(kind * 1.2f, 0, kind % 2 == 0 ? 0 : 1.5f);
                 victim.Respawn(at, 0); victim.hp = 1; victim.armor = 0; Hush(victim);
                 gunner.Respawn(at + new Vector3(0, 0, -6), 0); ember.Respawn(at + new Vector3(3, 0, -3), 0); Hush(gunner); Hush(ember);
@@ -2163,7 +2189,7 @@ namespace NeonSiege
                 Place(foe, new Vector3(-30, .05f, 34), 0); Skills.ClearRound(); Pings.Clear();
             }
             // ---- 53 开墙 + 48 嵌入补洞（A 点南蛋糕墙）
-            BreakWall wA = null; foreach (var w in ar.breakWalls) if (w != null && w.transform.position.z > 0) wA = w;
+            BreakWall wA = null; foreach (var w in ar.breakWalls) if (w != null && w.transform.position.z > 0 && (Arena.V32Root == null || !w.transform.IsChildOf(Arena.V32Root))) wA = w;   // V32：不算室内楼的蛋糕隔墙
             if (wA != null)
             {
                 var em = Npc(foeTeam, 1); Hush(em); if (em.role != Role.Ember) em.ChangeRole(Role.Ember);

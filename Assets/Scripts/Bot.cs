@@ -155,6 +155,9 @@ namespace NeonSiege
                     site = Random.value < pA ? 0 : 1; teamSitePlan[m.round * 10 + f.team] = site; siteAttempts[site]++;
                 }
                 var options = SiteRoutes[site];
+                if (ToonAssets.Available && Arena.InteriorRects.Count > 0) options = site == 0   // V32：加上穿室内楼 / 走桥的路线
+                    ? new[] { "A长街", "北烤串巷A", "甜品工坊A", "A连廊", "威化饼桥A", "中路A", "北小巷A", "奶茶店A", "奶油平台A", "A长街墙洞", "甜品工坊A", "南巷转A" }
+                    : new[] { "B工厂", "火锅楼B", "南后厨B", "B连廊", "饼干桥B", "中路B", "南小巷B", "火锅楼B", "奶油平台B", "B工厂墙洞", "北巷转B" };
                 f.routeName = options[(f.slot + m.round) % options.Length];
                 if (Random.value < .25f) f.routeName = options[Random.Range(0, options.Length)];
                 route = Arena.I.routes[f.routeName];
@@ -404,7 +407,8 @@ namespace NeonSiege
             if (routeIdx < route.Length)
             {
                 Vector3 wp = route[routeIdx];
-                if (FlatDist(wp, f.transform.position) < 2.4f && (wp.y < 1f || Mathf.Abs(wp.y - f.transform.position.y) < 1.6f)) routeIdx++;   // V22：只有高处路点（奶油平台）要求真的上去；地面路点照旧只看水平距离
+                if (FlatDist(wp, f.transform.position) < 2.4f && (wp.y < 1f || Mathf.Abs(wp.y - f.transform.position.y) < 1.6f)) routeIdx++;
+                else if (wp.y > 1f && BridgeGoneNear(wp) && Mathf.Abs(wp.x) < 45f) routeIdx++;   // V32：桥被炸断了，桥上的路点跳过（以前站在桥下干等 = 卡住）   // V22：只有高处路点（奶油平台）要求真的上去；地面路点照旧只看水平距离
             }
             if (routeIdx >= route.Length) routeIdx = route.Length - 1;
             return route[routeIdx];
@@ -746,6 +750,7 @@ namespace NeonSiege
         bool FoodGoals(Vector3 pos)
         {
             var m = Match.I; var fs = f.Food;
+            if (V30.BotWantsCam(f, pos, out Vector3 camAt)) { GoFood(camAt); return true; }   // V30：附近有监控道具 → 顺路捡
             if (Match.Mode == GameMode.Cook)
             {
                 var home = CookPot.Pots[f.team]; var enemyPot = CookPot.Pots[1 - f.team];
@@ -787,6 +792,7 @@ namespace NeonSiege
             return corners.Length > cornerIdx ? corners[Mathf.Min(cornerIdx + 1, corners.Length - 1)] : goal;
         }
 
+        static bool BridgeGoneNear(Vector3 p) { foreach (var b in Arena.Bridges) if (b != null && b.Broken && Vector3.Distance(b.transform.position, p) < 3.5f) return true; return false; }
         static float FlatDist(Vector3 a, Vector3 b) { a.y = b.y = 0; return Vector3.Distance(a, b); }
 
         // ---------------------------------------------------------------- combat
@@ -951,7 +957,7 @@ namespace NeonSiege
                     Vector3 goal = route[route.Length - 1];
                     foreach (var cam in Arena.I.cams)
                     {
-                        if (cam == null || !cam.Working || LinkPlus.Gummed(cam)) continue;
+                        if (cam == null || !cam.Working || LinkPlus.Gummed(cam) || cam.Team == f.team) continue;   // V30：只糊对面的
                         Vector3 cp = cam.transform.position; float d = FlatDist(cp, pos);
                         if (d > 20f || d < 3f || FlatDist(cp, goal) > 28f) continue;
                         Vector3 at = Skills.GroundAt(cp + Vector3.down * .5f);

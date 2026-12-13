@@ -100,7 +100,7 @@ namespace NeonSiege
         {
             if (c == null || by == null) return;
             hijackTeam[c] = by.team; hijackUntil[c] = Time.time + HijackTime; Hijacks++;
-            if (Match.I != null) Match.I.Feed(Config.TeamName(by.team) + " " + by.Hero.name + " 用糖丝接管了守方监控 " + HijackTime.ToString("0") + " 秒 · 反过来偷看守方" + (by.human ? "（按 5 看）" : ""), new Color(1f, .6f, .9f));
+            if (Match.I != null) Match.I.Feed(Config.TeamName(by.team) + " " + by.Hero.name + " 用糖丝接管了" + Config.TeamName(c.Team) + "的监控 " + HijackTime.ToString("0") + " 秒 · 反过来偷看对面" + (by.human ? "（按 5 看）" : ""), new Color(1f, .6f, .9f));
             Log("hijack " + by.Hero.name);
         }
         public static int HijackedBy(SecurityCam c) { return c != null && hijackUntil.TryGetValue(c, out float t) && Time.time < t && c.Working ? hijackTeam[c] : -1; }
@@ -109,7 +109,7 @@ namespace NeonSiege
         {
             hijackUntil.Remove(c); hijackTeam.Remove(c); HijackBreaks++;
             if (c.Head != null) { Fx.Burst(c.Head.position, Vector3.down, new Color(1f, .6f, .9f), 30, 3f, .06f, .7f, .8f); Sfx.Play("food_marsh_puff", c.Head.position, 1f, 1.2f, 1f, 30f); }
-            if (Match.I != null) Match.I.Feed((by != null ? by.Hero.name + " " : "") + "打掉了监控上的糖丝 · 监控回到守方手里", new Color(.6f, .85f, 1f));
+            if (Match.I != null) Match.I.Feed((by != null ? by.Hero.name + " " : "") + "打掉了监控上的糖丝 · 监控回到原主人手里", new Color(.6f, .85f, 1f));
         }
         // 被接管的监控：扫守方，给攻方透视（和平时扫攻方同一套范围 / 角度 / 视线）
         public static void HijackScan(SecurityCam c, Transform head)
@@ -125,13 +125,22 @@ namespace NeonSiege
                 if (Skills.SightClear(head.position, f.Chest, f)) { f.revealedUntil = Mathf.Max(f.revealedUntil, Time.time + .6f); CamSpotted(f, c); }
             }
         }
+        public static string V32Zone(Vector3 p)
+        {
+            foreach (var r in Arena.InteriorRects) if (r.Contains(new Vector2(p.x, p.z)) && p.y < Arena.Ceil2) return p.y > 2.5f ? "室内二楼" : "室内";
+            if (Mathf.Abs(Arena.SiteB.x - p.x) < 8f && Mathf.Abs(Arena.SiteB.z - p.z) < 8f && p.y < 5f) return "B点室内";
+            if (p.y > 2.8f && p.y < 5f) foreach (var b in Arena.Bridges) if (b != null && Vector3.Distance(b.transform.position, p) < 4f) return "桥";
+            return "室外";
+        }
         public static void CamSpotted(Fighter f, SecurityCam c)
         {
             if (f == null) return;
             if (!spottedAt.TryGetValue(f, out float t) || Time.time - t > 1f) Spots++;
-            spottedAt[f] = Time.time;
+            spottedAt[f] = Time.time; int h = HijackedBy(c); spottedBy[f] = h >= 0 ? h : c != null ? c.Team : -1;   // V30：记下是哪一队的监控看到的
             if (f.human) V25Hud.Spotted();
         }
+        static readonly Dictionary<Fighter, int> spottedBy = new Dictionary<Fighter, int>();
+        public static bool SpottedFor(Fighter f, int team, float secs) { return SpottedRecently(f, secs) && spottedBy.TryGetValue(f, out int t) && t == team; }
         public static bool SpottedRecently(Fighter f, float secs) { return f != null && spottedAt.TryGetValue(f, out float t) && Time.time - t < secs; }
 
         // ---------------------------------------------------------------- 干员加料
@@ -231,7 +240,7 @@ namespace NeonSiege
                 row.ttk = Mathf.Max(0, last.time - first);
             }
             Kills.Add(row);
-            if (m.autoplay) Debug.Log("NEON_KILL r=" + row.round + " killer=" + row.killer + " kteam=" + row.killerTeam + " victim=" + row.victim + " weapon=" + row.weapon + " part=" + row.part + " dist=" + row.dist.ToString("0.0") + " ttk=" + row.ttk.ToString("0.00") + " head=" + (head ? 1 : 0));
+            if (m.autoplay) Debug.Log("NEON_KILL r=" + row.round + " killer=" + row.killer + " kteam=" + row.killerTeam + " victim=" + row.victim + " weapon=" + row.weapon + " part=" + row.part + " dist=" + row.dist.ToString("0.0") + " ttk=" + row.ttk.ToString("0.00") + " head=" + (head ? 1 : 0) + " zone=" + V32Zone(victim.transform.position));   // V32：击杀位置分区
         }
         public static void OnRoundEnd(int winner, string reason)
         {
@@ -257,7 +266,7 @@ namespace NeonSiege
                 bool ally = f.team == p.team;
                 Vector2 a = v.Map(f.transform.position); if (!v.Inside(a, 4)) continue;
                 // 守方：被监控扫到的攻方 → 红点（1.5 s）
-                if (!ally && p.team == m.DefendingTeam && SpottedRecently(f, CamSpotDot)) { MapGL.Disc(a, (big ? 9f : 6f) + 2f * pulse, new Color(1f, .15f, .15f, .85f)); MapGL.Ring(a, (big ? 13f : 9f) + 3f * pulse, 1.5f, new Color(1f, .3f, .3f, .9f)); }
+                if (!ally && SpottedFor(f, p.team, CamSpotDot)) { MapGL.Disc(a, (big ? 9f : 6f) + 2f * pulse, new Color(1f, .15f, .15f, .85f)); MapGL.Ring(a, (big ? 13f : 9f) + 3f * pulse, 1.5f, new Color(1f, .3f, .3f, .9f)); }
                 // 变身中：菜色光圈（自己 / 队友一直画；敌人只在透视时画）
                 if (ToonAssets.Available && f.Food.Transformed && (ally || f.Revealed)) MapGL.Ring(a, big ? 15f : 11f, 2.5f, Ingredients.FormColor(f.Food.form));
             }
@@ -489,7 +498,7 @@ namespace NeonSiege
             {
                 if (c == null || !c.Working) continue;
                 int h = V25.HijackedBy(c);
-                if (p.team == m.DefendingTeam ? h < 0 : h == p.team) l.Add(c);
+                if (p.team == c.Team ? h < 0 : h == p.team) l.Add(c);   // V30：自己队的监控（没被接管）+ 自己队接管的
             }
             return l;
         }
@@ -499,7 +508,7 @@ namespace NeonSiege
             if (active)
             {
                 bool stop = p == null || !p.alive || m.phase != Phase.Live || Time.time >= until || p.lastDamageAt > startedAt || Input.GetKeyDown(KeyCode.Alpha5) || Input.GetKeyDown(KeyCode.Escape);
-                list.RemoveAll(x => x == null || !x.Working || (p != null && (p.team == m.DefendingTeam ? V25.HijackedBy(x) >= 0 : V25.HijackedBy(x) != p.team)));
+                list.RemoveAll(x => x == null || !x.Working || (p != null && (p.team == x.Team ? V25.HijackedBy(x) >= 0 : V25.HijackedBy(x) != p.team)));
                 if (stop || list.Count == 0) { Stop(); return; }
                 if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetMouseButtonDown(0)) { idx = (idx + 1) % list.Count; Sfx.Ui("click", .4f, 1.4f); }
                 if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetMouseButtonDown(1)) { idx = (idx + list.Count - 1) % list.Count; Sfx.Ui("click", .4f, 1.2f); }
@@ -561,9 +570,10 @@ namespace NeonSiege
         }
         static void Shadowed(Rect r, string s, GUIStyle st, Color c)
         {
+            if (Candy.Txt(r, s, st, c)) return;
             var o = GUI.color; GUI.color = new Color(.1f, .05f, .08f, c.a * .85f); GUI.Label(new Rect(r.x + 2, r.y + 3, r.width, r.height), s, st); GUI.color = c; GUI.Label(r, s, st); GUI.color = o;
         }
-        static void Box(Rect r, Color c) { var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
+        static void Box(Rect r, Color c) { if (Candy.Fill(r, c)) return; var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
         void OnGUI()
         {
             if (Event.current.type != EventType.Repaint) return;
@@ -612,9 +622,10 @@ namespace NeonSiege
                 Shadowed(new Rect(0, ey + 14, W, 26), "被监控看到！", mid, new Color(1f, .35f, .35f, a));
             }
             // 被接管的监控提示（攻方）
-            if (m.phase == Phase.Live && p.team != m.DefendingTeam && CamView.Available(p).Count > 0 && CamView.CooldownLeft <= 0)
-                Shadowed(new Rect(0, H * .78f, W, 22), "监控被糖丝接管了 · 按 5 偷看守方", small, new Color(1f, .65f, .9f));
-            else if (m.phase == Phase.Live && p.team == m.DefendingTeam && Match.Mode == GameMode.Bomb && CamView.CooldownLeft <= 0 && CamView.Available(p).Count > 0 && Time.time - m.liveStartedAt < 8f)
+            bool hijHint = false; if (m.phase == Phase.Live && CamView.CooldownLeft <= 0) foreach (var c in CamView.Available(p)) if (c.Team != p.team) hijHint = true;   // V30：双方都能有监控 → 只有"接管了对面的"才提示偷看
+            if (hijHint)
+                Shadowed(new Rect(0, H * .78f, W, 22), "对面的监控被糖丝接管了 · 按 5 偷看", small, new Color(1f, .65f, .9f));
+            else if (m.phase == Phase.Live && Match.Mode == GameMode.Bomb && CamView.CooldownLeft <= 0 && CamView.Available(p).Count > 0 && (Time.time - m.liveStartedAt < 8f || Time.time - V30.LastOwnPlace < 6f))
                 Shadowed(new Rect(0, H * .78f, W, 22), "按 5 看监控画面（最多 " + V25.CamViewMax.ToString("0") + " 秒）", small, new Color(.75f, .9f, 1f));
             // 棉花糖准星：被糖黏住时准星变成一团软绵绵的棉花糖（跟手有拖影）
             if (Time.time < p.jammedUntil && ToonAssets.Available)
