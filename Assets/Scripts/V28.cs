@@ -24,10 +24,10 @@ namespace NeonSiege
             { "P-9",   new Pose { scale = 0.97f, hip = new Vector3(0.182f, -0.182f, 0.42f), euler = new Vector3(-3, -16, -7) } },
             { "SMG-7", new Pose { scale = 0.90f, hip = new Vector3(0.212f, -0.202f, 0.46f), euler = new Vector3(-3, -17, -8) } },
             { "AR-9",  new Pose { scale = 0.87f, hip = new Vector3(0.222f, -0.212f, 0.48f), euler = new Vector3(-3, -18, -8) } },
-            { "LMG-2", new Pose { scale = 0.85f, hip = new Vector3(0.232f, -0.227f, 0.49f), euler = new Vector3(-3, -16, -9) } },
-            { "DMR-3", new Pose { scale = 0.83f, hip = new Vector3(0.222f, -0.212f, 0.50f), euler = new Vector3(-3, -15, -7) } },
+            { "LMG-2", new Pose { scale = 0.8f, hip = new Vector3(0.265f, -0.238f, 0.54f), euler = new Vector3(-3, -29, -8) } },
+            { "DMR-3", new Pose { scale = 0.8f, hip = new Vector3(0.239f, -0.23f, 0.54f), euler = new Vector3(-2, -15, -6) } },
             { "FS-12", new Pose { scale = 0.87f, hip = new Vector3(0.222f, -0.217f, 0.48f), euler = new Vector3(-3, -19, -9) } },
-            { "BR-5",  new Pose { scale = 1.04f, hip = new Vector3(0.202f, -0.197f, 0.46f), euler = new Vector3(-3, -18, -8) } },
+            { "BR-5",  new Pose { scale = 0.90f, hip = new Vector3(0.207f, -0.205f, 0.48f), euler = new Vector3(-3, -18, -8) } },
         };
         // 后坐性格（up / roll / side：度；back：米；k 刚度、zeta 阻尼比 → 越小越"沉"、回得越慢；alt = 左右交替侧滚）
         static readonly Dictionary<string, Kick> Kicks = new Dictionary<string, Kick>
@@ -125,6 +125,11 @@ namespace NeonSiege
 
         public void Init()
         {
+            if (ToonAssets.Available)
+            {
+                var part = Find(transform,"Top_"+owner.W.id.Replace("-",""));
+                if (part && !part.GetComponent<SweetTop>()) part.gameObject.AddComponent<SweetTop>().Attach(owner,part,owner.W.id.Replace("-",""));
+            }
             id = owner.W.id; pose = V28.PoseFor(id); kick = V28.KickFor(id); born = Time.time;
             mag = Find(transform, "Mag"); hop = Find(transform, "Hop"); lid = Find(transform, "Lid"); slide = Find(transform, "Slide");
             nozzle = Find(transform, "Nozzle"); tea = Find(transform, "TeaLevel"); spin = Find(transform, "Spin");
@@ -154,6 +159,7 @@ namespace NeonSiege
         void OnShot()
         {
             V28.PartShots++;
+            if(owner.inspection)owner.inspection.Act.Nudge(.19f);
             float ads = owner.adsK, m = Mathf.Lerp(1f, .35f, ads);
             float roll = kick.roll * (kick.alt ? (alt = -alt) : (Random.value < .7f ? 1 : -1));
             Impulse(kick.up * m, kick.back * m, roll * m, Random.Range(-kick.side, kick.side) * m);
@@ -172,6 +178,7 @@ namespace NeonSiege
             rotV += (-kick.k * rot - c * rotV) * dt; rot += rotV * dt;
             posV += (-kick.k * pos - c * posV) * dt; pos += posV * dt;
             Apply(dt);
+            if(owner.Inspecting && owner.ViewGun==transform)owner.inspection.Place(owner,transform);
         }
 
         void Apply(float dt)
@@ -186,8 +193,14 @@ namespace NeonSiege
             Vector3 drawPos = new Vector3(0, -.14f * Mathf.Max(0, down), 0);
             Quaternion poseRot = Quaternion.Slerp(Quaternion.Euler(pose.euler), Quaternion.identity, ads);
             PoseAngle = Quaternion.Angle(poseRot, Quaternion.identity);
-            transform.localRotation = drawRot * poseRot * Quaternion.Euler(rot);
-            transform.localPosition = drawPos + pos;
+            transform.localRotation = drawRot * poseRot * Quaternion.Euler(rot * CandyFeedback.Bob);
+            // 软糖样式保留第二拍，轻快样式更快回到静止位。
+            float wave = CandyFeedback.Bounce(owner.sugar.ShotAge, GameSettings.Brisk) * (1-ads);
+            if(Candy.On && !CandyFeedback.Calm)
+                transform.localRotation *= Quaternion.Euler(-2.4f*wave,0,1.55f*wave);
+            transform.localPosition = drawPos + pos * CandyFeedback.Bob;
+            if(Candy.On && !CandyFeedback.Calm)
+                transform.localPosition += new Vector3(.005f,-.006f,-.019f)*wave;
             SpringAngle = rot.magnitude;
 
             // ---- 换弹进度驱动可动件

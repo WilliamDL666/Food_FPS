@@ -10,7 +10,8 @@ namespace NeonSiege
     public partial class Arena : MonoBehaviour
     {
         public static Arena I;
-        public const float HalfX = 72f, HalfZ = 50f;
+        public static float HalfX => Harbour.On ? 84f : 72f;
+        public static float HalfZ => Harbour.On ? 60f : 50f;
         public const float LinkX0 = -5f, LinkX1 = 1f;          // V22 第二期：北烤串巷 / 南后厨 x 范围（6 m 宽）
         public const float CreamTop = 3.5f, RoofTop = 8f;      // 奶油平台台面 / 市场楼顶能站的高度（楼顶板只有外观没有碰撞，人站在楼体顶面 8 m）
         public static readonly Vector3 SiteA = new Vector3(37, 0, 34), SiteB = new Vector3(37, 0, -34);
@@ -31,7 +32,7 @@ namespace NeonSiege
         public struct Zone { public string name, hint; public Rect area; public Color color;
             // V23 b：美食显示名（不改 name，遥测 first_contact_zone / 测试仍用 name）；大地图优先级 1–3（0 = 只在"当前位置"显示）；标签偏移（米，x / z）；高台高度（大地图写 "3.5 m"）
             public string foodName; public int mapPriority; public Vector2 labelOffset; public float height; }
-        public static readonly Zone[] Zones =
+        static readonly Zone[] originalZones =
         {
             new Zone { name = "A 点 · 货运广场", foodName = "A 点 · 汉堡广场", mapPriority = 1, labelOffset = new Vector2(0, 9), hint = "包点 A", area = Rect.MinMaxRect(26, 18, 48, 50), color = new Color(1f, .5f, .2f) },
             new Zone { name = "B 点 · 工厂车间", foodName = "B 点 · 布丁工坊", mapPriority = 1, labelOffset = new Vector2(0, -9), hint = "包点 B", area = Rect.MinMaxRect(26, -50, 48, -18), color = new Color(.3f, .8f, 1f) },
@@ -58,6 +59,23 @@ namespace NeonSiege
             new Zone { name = "中央市场", foodName = "中央市场", mapPriority = 3, labelOffset = new Vector2(0, 11), hint = "防守方转点枢纽", area = Rect.MinMaxRect(26, -18, 56, 18), color = new Color(.3f, 1f, .9f) },
             new Zone { name = "东侧通道", foodName = "东奶茶巷", mapPriority = 3, labelOffset = new Vector2(0, 26), hint = "守方 ↔ 包点", area = Rect.MinMaxRect(48, -50, 72, 50), color = new Color(.4f, .7f, 1f) },
         };
+        static Zone[] expandedZones;
+        public static Zone[] Zones {
+            get {
+                if(TwinWard.Active)return TwinWard.Zones;
+                if(!Harbour.On)return originalZones;
+                if(expandedZones!=null)return expandedZones;
+                var z=new List<Zone>(originalZones);
+                void Add(string name,string hint,Rect area,Color color){
+                    z.Add(new Zone{name=name,foodName=name,hint=hint,mapPriority=2,area=area,color=color});
+                }
+                Add("北岸汽水港","柠檬渡船 · 威化步道",Rect.MinMaxRect(-84,50,84,60),new Color(.28f,.94f,.85f));
+                Add("南侧巧克力工坊","双传送带 · 二层走廊",Rect.MinMaxRect(-84,-60,84,-50),new Color(.94f,.62f,.37f));
+                Add("西门糖果巷","西侧回廊",Rect.MinMaxRect(-84,-50,-72,50),Color.yellow);
+                Add("东门糖果巷","东侧回廊",Rect.MinMaxRect(72,-50,84,50),Color.yellow);
+                return expandedZones=z.ToArray();
+            }
+        }
         public static int ZoneAt(Vector3 p)
         {
             for (int i = 0; i < Zones.Length; i++) if (Zones[i].area.Contains(new Vector2(p.x, p.z))) return i;
@@ -161,7 +179,10 @@ namespace NeonSiege
             WallGrime();
             FoodCity();
             if (ToonAssets.Available) V32PostBuild();   // V32：清掉实心楼体里面的旧装饰 + 挡门检查
+            Harbour.Build(this);
+            Crossroads.Build(this);
             BuildNavMesh();
+            if(Harbour.I)Harbour.I.Moving();
             Dynamic();
             DefineRoutes();
             var probe = new GameObject("Reflection probe").AddComponent<ReflectionProbe>();
@@ -1692,7 +1713,7 @@ namespace NeonSiege
                 var padGo = new GameObject("弹射板 " + label); padGo.transform.position = p + rampDir.normalized * 5.5f;
                 var jp = padGo.AddComponent<JumpPad>(); jp.Build(new Color(1f, .45f, .3f)); jp.AimAt(p + Vector3.up * H);
                 padGo.transform.SetParent(transform, true);
-                Sign("弹射板 ↑ 狙击高台", p + rampDir.normalized * 1.75f + Vector3.up * 2.2f, Quaternion.LookRotation(rampDir).eulerAngles.y, new Color(1f, .5f, .3f), .45f);
+                Sign(ToonAssets.Available?"果冻弹床 ↑ 高台":"弹射板 ↑ 狙击高台", p + rampDir.normalized * 1.75f + Vector3.up * 2.2f, Quaternion.LookRotation(rampDir).eulerAngles.y, new Color(1f, .5f, .3f), .45f);
                 minimapBlocks.Add(new Rect(p.x - 1.6f, p.z - 1.6f, 3.2f, 3.2f));
                 spots.Add(new Spot { label = "狙击位 · " + label + "（弹射板）", pos = p, kind = 0 });
                 noBuild.Add(p + Vector3.up * H);
@@ -1812,7 +1833,7 @@ namespace NeonSiege
             var padGo = new GameObject("弹射板 市场楼顶"); padGo.transform.position = new Vector3(47.5f, 0, -2f);
             var jp = padGo.AddComponent<JumpPad>(); jp.Build(new Color(1f, .45f, .3f)); jp.AimAt(new Vector3(41f, Y, -2f), 3f);
             padGo.transform.SetParent(transform, true);
-            Sign("弹射板 ↑ 楼顶狙击位", new Vector3(44.1f, 3.2f, -6.5f), 90, new Color(1f, .5f, .3f), .5f);
+            Sign(ToonAssets.Available?"果冻弹床 ↑ 屋顶":"弹射板 ↑ 楼顶狙击位", new Vector3(44.1f, 3.2f, -6.5f), 90, new Color(1f, .5f, .3f), .5f);
             spots.Add(new Spot { label = "狙击位 · 市场楼顶（楼梯 / 弹射板）", pos = new Vector3(37, Y, 0), kind = 0 });
             noBuild.Add(new Vector3(37, Y, 0));
         }
@@ -2197,11 +2218,12 @@ namespace NeonSiege
             foreach (var mb in GetComponentsInChildren<MonoBehaviour>()) if (mb != null && (mb.GetType() == typeof(SteamValve) || mb is MentosPile)) foreach (var c in mb.GetComponentsInChildren<Collider>()) if (c.enabled) { c.enabled = false; movable.Add(c); }
             NavMeshBuilder.CollectSources(bounds, ~0, NavMeshCollectGeometry.PhysicsColliders, 0, new List<NavMeshBuildMarkup>(), sources);
             foreach (var c in movable) c.enabled = true;
+            Harbour.Nav(sources);
             var settings = NavMesh.GetSettingsByID(0);
             settings.agentRadius = .42f; settings.agentHeight = 1.8f; settings.agentClimb = .45f; settings.agentSlope = 40;
             settings.overrideVoxelSize = true; settings.voxelSize = .16f;
             var data = NavMeshBuilder.BuildNavMeshData(settings, sources, bounds, Vector3.zero, Quaternion.identity);
-            if (data != null) { navInstance = NavMesh.AddNavMeshData(data); navReady = true; }
+            if (data != null) { originalNavigation = data; navInstance = NavMesh.AddNavMeshData(data); navReady = true; }
         }
 
         NavMeshDataInstance navInstance;
@@ -2226,6 +2248,13 @@ namespace NeonSiege
             routes["北小巷A"] = Cat(N(V(-52, 5), V(-21, 7.5f), V(-21, 20), V(-21, 32.5f), V(-20, 38.5f)), gateN);
             routes["奶油平台A"] = N(V(-52, 4), V(-28, 4), V(-13.5f, 3.5f), V(8.5f, 2.4f), V(18.5f, 2.4f, CreamTop), V(20.3f, 3.8f, CreamTop), V(25, 9), V(28, 14), V(29, 20), SiteA);
             routes["南巷转A"] = Cat(N(V(-52, -5), V(-14, -7.5f), V(-2, -12), V(-2, -21), V(-1, -32.5f), V(-2, -21), V(-2, 0), V(-2, 20), V(-1.5f, 32)), gateN);
+            if(Harbour.I)
+            {
+                routes["汽水港A"]=N(V(-62,13),V(-58,35),V(-48,40),V(-36,40.6f),V(-28,40.8f),V(-28,46.6f),V(-30,51.5f),V(-26,56),V(-13,56),V(3,57.6f),V(24,56),V(26,48),V(24,41),V(30,37),SiteA);
+                routes["柠檬穿堂A"]=N(V(-52,3),V(-28,4),V(-14,8),V(-14,19.6f),V(-9,19.6f),V(-9,31.5f),V(-4.4f,37.41f),V(.5f,41),V(7.5f,41.5f),V(14,37.5f),V(21,37.5f),V(30,37),SiteA);
+                routes["草莓穿堂B"]=N(V(-52,-4),V(-35,-5),V(-24.65f,-8),V(-24.65f,-22.5f),V(-19,-23.2f),V(-19,-32),V(-10.5f,-41.21f),V(.5f,-41),V(7.5f,-41.5f),V(24,-39.5f),V(30,-38),SiteB);
+                routes["巧克力工坊B"]=N(V(-62,-13),V(-58,-35),V(-48,-40),V(-36,-40.6f),V(-28,-40.8f),V(-28,-46.6f),V(-30,-51.5f),V(-22,-54),V(-4,-54),V(11,-54),V(27,-54),V(31,-46),SiteB);
+            }
             routes["B工厂"] = Cat(westS, gateS);
             routes["B工厂墙洞"] = Cat(westS, N(V(-4, -46.5f), V(1, -47), V(7.5f, -47.5f), V(16, -47), V(24, -41), V(30, -38), SiteB));
             routes["南后厨B"] = Cat(N(V(-52, -5), V(-30, -4), V(-14, -7.5f), V(-2, -9), V(-2, -20), V(-1.5f, -32)), gateS);
@@ -2258,11 +2287,13 @@ namespace NeonSiege
         public Vector3 SpawnPoint(bool attacker, int slot)
         {
             float x = attacker ? -64f : 64f;
+            if(slot==3||slot==4)return new Vector3(x,.05f,slot==3?6.15f:-6.15f);
             return new Vector3(x + (attacker ? -1 : 1) * (slot == 1 ? 2 : 0), .05f, (slot - 1) * 3.2f);
         }
 
         public void SetSpawnBarriers(bool on)
         {
+            if (TwinWard.Active) { TwinWard.I.Barriers(on); return; }
             if (spawnBarriers.Count == 0 && on)
             {
                 spawnBarriers.Add(Barrier(new Vector3(-56, 2, 0), new Vector3(.2f, 4, 20)));
@@ -2285,6 +2316,7 @@ namespace NeonSiege
         public void ResetRound()
         {
             SteamCloud.ClearTimed();   // V22：蒸汽阀的白雾不跨回合
+            if (TwinWard.Active) { TwinWard.I.ResetRound(); return; }
             foreach (var d in destructibles) d.Restore();
             foreach (var door in doors) door.Close();
             foreach (var i in Interactable.All.ToArray()) i.ResetRound();
@@ -2296,11 +2328,13 @@ namespace NeonSiege
             foreach (var ip in IngredientPickup.Live.ToArray()) if (ip != null && ip.spot == null) Destroy(ip.gameObject);
             foreach (var dc in DeliveryCrate.Live.ToArray()) if (dc != null) Destroy(dc.gameObject);
             foreach (var bs in Bridges) if (bs != null) bs.ResetRound();   // V32：桥复原
+            if(Harbour.I){Harbour.I.ResetTrip();foreach(var c in Confection.All)if(c)c.ResetToy();}
             V30.RoundReset();   // V30：清掉放下的监控 / 监控道具，道具换位置，重新刷监控道具
         }
 
         public bool IsBuildLegal(Vector3 p)
         {
+            if (TwinWard.Active) return TwinWard.I.AllowBuild(p);
             if (Mathf.Abs(p.x) > HalfX - 1 || Mathf.Abs(p.z) > HalfZ - 1) return false;
             foreach (var n in noBuild)
                 if (new Vector2(p.x - n.x, p.z - n.z).magnitude < n.y) return false;

@@ -124,10 +124,10 @@ namespace NeonSiege
         {
             float a = Random.Range(0f, 360f);
             Wind = Quaternion.Euler(0, a, 0) * Vector3.forward * WindSpeed;
-            if (Match.I != null && Match.I.testMode) Wind = Vector3.zero;   // 自动化测试里不吹风（几何断言要稳定）；V24 测试单独开风
-            colaHits.Clear(); potHits.Clear(); potReadyAt.Clear(); sneezeAt.Clear(); candyUntil.Clear(); printFrom.Clear(); bitten.Clear();
-            ultCamUntil = -9; bigText = null;
-            foreach (var p in Props) if (p != null) p.ResetRound();
+            if (TwinWard.Active || (Match.I != null && Match.I.testMode)) Wind = Vector3.zero;   // 自动化测试里不吹风（几何断言要稳定）；V24 测试单独开风
+            colaHits.Clear(); potHits.Clear(); potReadyAt.Clear(); sneezeAt.Clear(); candyUntil.Clear(); printFrom.Clear(); printLeft.Clear(); bitten.Clear();
+            ultCamUntil = -9; ultCamWho = null; bigText = null;
+            if(!TwinWard.Active)foreach (var p in Props) if (p != null) p.ResetRound();
             Log("wind=" + WindName(Wind));
         }
         public static string WindName(Vector3 w)
@@ -451,15 +451,7 @@ namespace NeonSiege
         }
         public static string UltShout(Role r)
         {
-            switch (r)
-            {
-                case Role.Falcon: return "双层汉堡冲过来了！";
-                case Role.Rivet: return "饭团城墙落地！";
-                case Role.Ironwall: return "果冻罩 · Q 弹！";
-                case Role.Raven: return "回转寿司开转！";
-                case Role.Ember: return "生日蜡烛来了！";
-                default: return "糖霜风暴来了！";
-            }
+            return Signature.Names[(int)r]+"！";
         }
         public static Vector3 UltCamOffset(Fighter f)
         {
@@ -868,7 +860,7 @@ namespace NeonSiege
         public override void ResetRound()
         {
             base.ResetRound();
-            rolling = done = false; rolled = 0; fallT = -1; pusher = null;
+            rolling = done = false; rolled = 0; fallT = -1; pusher = null; hitThisRoll.Clear();
             transform.position = home; transform.rotation = Quaternion.LookRotation(dir);
             if (vis != null) vis.localRotation = Quaternion.identity; if (wheel != null) wheel.localRotation = Quaternion.identity;
             if (col != null) col.enabled = true; if (ob != null) ob.enabled = true;

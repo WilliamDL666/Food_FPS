@@ -80,6 +80,7 @@ namespace NeonSiege
                     "，桥上走=" + before + "（" + lenBefore.ToString("0") + " m）子弹不断=" + bullet + " 1 颗不断=" + one + " 2 颗断=" + two + " 断后改路=" + after + "（" + lenAfter.ToString("0") + " m）复原=" + reset);
             }
 
+            yield return BridgeExit(Check);
             // ---------------- M144：楼面装饰
             {
                 bool ok = V33.Placed >= 60;
@@ -88,12 +89,60 @@ namespace NeonSiege
 
         }
 
+        // 来自回归日志的落点。真实碎块会把角色垫高到地面寻路网格上方约 1.2 m。
+        public static IEnumerator BridgeExit(System.Action<string,string,bool,string> check)
+        {
+            var m = Match.I;
+            Fighter actor = m.fighters.Find(f => !f.human && f.GetComponent<Bot>() != null);
+            if (actor == null || !Arena.I.routes.TryGetValue("饼干桥B", out var route))
+            {
+                check("M152","断桥碎块上的移动恢复",false,"缺少角色或路线");
+                yield break;
+            }
+            Vector3 start = new Vector3(-33.3f,1.22f,-20.4f);
+            int deck = System.Array.FindIndex(route, point => point.y > 3 && Vector3.Distance(point,new Vector3(-34,Arena.FloorTop,-20)) < .4f);
+            var mover = actor.GetComponent<Bot>();
+            bool wasEnabled = mover.enabled;
+            var previousPosition = actor.transform.position;
+            float previousYaw = actor.yaw;
+            var random = Random.state;
+            Random.InitState(35152);
+            foreach (var b in Arena.Bridges) if (b.bridgeName == "饼干桥") b.Break(null);
+            yield return null; yield return null;
+            Physics.SyncTransforms();
+            int next = deck < 0 ? -1 : Bot.AfterBridgeFall(route,deck,start);
+            int floor = deck < 0 ? -1 : System.Array.FindIndex(route,deck, point => point.y < 1f);
+            bool resumed = floor >= 0 && next == floor;
+            actor.Respawn(start, 180);
+            yield return new WaitForFixedUpdate();
+            var landing = actor.transform.position;
+            float gap = NavMesh.SamplePosition(landing, out NavMeshHit sample, 2f, NavMesh.AllAreas)
+                ? landing.y - sample.position.y : -1f;
+            // 独立验证移动层。即使路点选择失败，也要知道能否从碎块上走开。
+            mover.forceGoal = floor >= 0 ? route[floor] : start;
+            mover.enabled = true;
+            float t = Time.time;
+            while (Time.time-t < 5 && Vector3.Distance(actor.transform.position, mover.forceGoal.Value) > 2.25f)
+                yield return null;
+            var end = actor.transform.position;
+            bool moved = Vector3.Distance(end,mover.forceGoal.Value) <= 2.25f;
+            mover.forceGoal = null; mover.enabled = wasEnabled;
+            actor.Respawn(previousPosition,previousYaw);
+            foreach (var b in Arena.Bridges) if (b.bridgeName == "饼干桥") b.ResetRound();
+            Random.state = random;
+            yield return null; yield return null;
+            check("M152","断桥落到碎块后跳过悬空路点，5 秒内走到坡下",
+                resumed && gap >= 1f && moved && Bot.AfterBridgeFall(route,deck,start) == deck,
+                $"落点 {landing:F2}，首点落差 {gap:F2} m，路点 {deck} → {next}（地面 {floor}），抵达 {end:F2}，用时 {Time.time-t:F1} s");
+        }
+
         public static IEnumerator RunTutorial(System.Action<string, string, bool, string> Check)
         {
             var m = Match.I; var p = m.player;
             if (!ToonAssets.Available || p == null) { Check("M145", "新手训练营（需要美食模式）", false, "不是美食模式"); yield break; }
             // ---------------- M145：新手训练营 —— 11 关逐一满足过关条件（脚本模拟输入），能跳过，完成记毕业
             {
+                int previous = PlayerPrefs.GetInt("ns_tut_done", -1);
                 PlayerPrefs.DeleteKey("ns_tut_done");
                 Tutorial.Begin(); var R = Tutorial.Runner; yield return null;
                 var passed = new List<int>(); p.scripted = true;
@@ -107,11 +156,42 @@ namespace NeonSiege
                 p.stats.skillUses++; p.Food.ult = 0f; yield return WaitPass(4, 1f);
                 p.Food.Pick("Flour"); p.Food.Pick("Egg"); yield return WaitPass(5, 1.5f);
                 Place(p, Tutorial.S(6) + new Vector3(3f, 3.05f, 0), 90); yield return WaitPass(6, 1f);
+                if(Candy.On && R.stage==7)
+                {
+                    Role previousRole=p.role;
+                    if(previousRole!=Role.Falcon)p.ChangeRole(Role.Falcon);
+                    for(float t=0;t<1.5f&&!p.grounded;t+=Time.deltaTime)yield return null;
+                    bool began=R.StartBouncePractice();
+                    yield return new WaitForSeconds(.24f);
+                    bool cast=began&&Skills.Cast(p,Tutorial.S(6));
+                    for(float t=0;t<2f&&!R.ColaComplete;t+=Time.deltaTime)yield return null;
+                    bool linked=R.ColaComplete&&JumpPad.LastLaunched==p&&JumpPad.LastWasCola;
+                    yield return new WaitForSeconds(1.65f);
+                    bool returned=R.stage==7&&p.grounded&&V30.Has(p);
+                    Check("M165","训练营可选第二块弹床，实跳后继续第八关",began&&cast&&linked&&returned,$"就位 {began}，技能 {cast}，可乐弹射 {linked}，落地并保留道具 {returned}，位置 {p.transform.position}，末次触发 {JumpPad.LastLaunchPos}");
+                    if(previousRole!=Role.Falcon)p.ChangeRole(previousRole);
+                    Place(p,Tutorial.S(7)+new Vector3(-2f,.05f,0),90);
+                    yield return new WaitForSeconds(.15f);
+                }
                 { SecurityCam cam = V30.Has(p) ? V30.Place(p) : null; Fighter foe = null; foreach (var f in m.fighters) if (f.team != p.team && f.alive && Vector3.Distance(f.transform.position, Tutorial.S(7)) < 12f) foe = f; if (foe != null && cam != null) V25.CamSpotted(foe, cam); yield return WaitPass(7, 1f); }
-                m.ui.ForceOverlay("Buy"); yield return null; p.Equip(Config.Arsenal[2]); yield return null; m.ui.ForceOverlay(""); yield return WaitPass(8, 1f);
+                // 训练营与正式商店共用购买入口。仅打开面板、未购买时不能过关。
+                var offer = p.W == Config.Arsenal[2] ? Config.Arsenal[1] : Config.Arsenal[2];
+                int budget = p.credits, price = Config.Price(p.Hero,offer);
+                bool locked = !p.Buy(offer);
+                m.ui.ForceOverlay("Buy"); yield return null;
+                m.ui.ForceOverlay(""); yield return null;
+                bool stayed = R.stage == 8 && p.credits == budget;
+                m.ui.ForceOverlay("Buy"); yield return null;
+                bool purchased = p.Buy(offer) && p.W == offer && p.credits == budget-price;
+                yield return null; m.ui.ForceOverlay(""); yield return WaitPass(8, 1f);
+                Check("M151","训练营商店按实际价格扣款、装备切换和关卡推进",
+                    locked && stayed && purchased && R.stage == 9, $"关闭时锁定={locked}，空看未过关={stayed}，购买={purchased}，余额 {budget} → {p.credits}");
                 Place(p, Tutorial.S(9) + Vector3.up * .05f, 90); p.scriptUse = true; yield return new WaitForSeconds(3.4f); yield return new WaitForSeconds(4.4f); p.scriptUse = false; yield return WaitPass(9, 1f);
                 int skipped0 = TutorialRunner.Skipped; R.Skip(); yield return null; bool skipOk = R.finished && TutorialRunner.Skipped == skipped0 + 1;
                 bool done = Tutorial.Done;
+                if (previous >= 0) PlayerPrefs.SetInt("ns_tut_done", previous); else PlayerPrefs.DeleteKey("ns_tut_done");
+                PlayerPrefs.Save();
+                Check("M149", "训练营主题摊位", BerryMarket.Stages == TutorialRunner.Stages.Length && Resources.Load<GameObject>(BerryMarket.Path + "Biscuit") != null, BerryMarket.Stages + " 关，饼干造型");
                 p.scripted = false; R.enabled = false;
                 bool ok = passed.Count == 10 && skipOk && done;
                 Check("M145", "新手训练营（V34）：11 关（走路 / 跑酷 / 射击爆头 / 手雷炸桥 / 技能大招 / 食材变身 / 弹射板 / 监控 / 买枪 / 放蛋糕拆蛋糕 / 毕业赛）前 10 关按条件过关，最后 1 关用跳过；完成写毕业",
@@ -136,22 +216,29 @@ namespace NeonSiege
                 yield return new WaitForSeconds(.4f); yield return Grab(F(name));
             }
             void FP() { shotCam.enabled = false; foreach (var c in off) if (c != null) c.enabled = true; off.Clear(); p.enabled = true; p.AttachCamera(); p.SetViewModelVisible(true); }
-            yield return Ext(new Vector3(-62, 9, 0), new Vector3(-20, 3, 0), 62, "215_dusk_mainstreet");
-            yield return Ext(new Vector3(-40, 7.5f, -16), new Vector3(-40, 4, 8), 60, "216_wafer_bridge");
+            if(System.Environment.CommandLine.Contains("-neonToys"))
+            {
+                yield return Ext(new Vector3(-53.66f,2.82f,.12f),new Vector3(-39,6.87f,.14f),71,"234_toy_street");
+                yield return Ext(new Vector3(-13.6f,2.89f,-3.81f),new Vector3(-11.8f,7.38f,10),68,"239_market_jam");
+                yield return Ext(new Vector3(-24.26f,3.26f,5.8f),new Vector3(-21.9f,8.19f,-11f),63,"240_market_tea");
+                yield return Ext(new Vector3(-27,2.28f,.55f),new Vector3(-41,7.24f,.05f),73,"235_toy_bakery");
+            }
+            yield return Ext(new Vector3(-47, 10.8f, -.35f), new Vector3(-24, 2.6f, 1.55f), 65, "215_dusk_mainstreet");
+            yield return Ext(new Vector3(-34, 7.8f, -6.5f), new Vector3(-42, 3.5f, 8), 61, "216_wafer_bridge");
             yield return Ext(new Vector3(-30, 1.7f, 20), new Vector3(-50, 1.4f, 20), 72, "217_dessert_1f");
             yield return Ext(new Vector3(-27, Arena.FloorTop + 1.7f, 13), new Vector3(-50, Arena.FloorTop + 1.2f, 26), 72, "218_dessert_2f");
             yield return Ext(new Vector3(-44, 1.7f, -12.5f), new Vector3(-46, 1.4f, -27), 72, "219_hotpot_1f");
             yield return Ext(new Vector3(26, 7, 16), new Vector3(20, 3, 30), 62, "220_milktea_bridge");
-            yield return Ext(new Vector3(37, 7, -20), Arena.SiteB + Vector3.up, 62, "221_siteB_roof");
+            yield return Ext(new Vector3(48, 8.8f, -43), Arena.SiteB + Vector3.up*2.8f, 68, "221_siteB_roof");
             yield return Ext(new Vector3(-21, 6, 46), new Vector3(-10, 4, 30.5f), 62, "222_north_facades");
-            yield return Ext(new Vector3(-50, 2, 3), new Vector3(-48, 1, 6), 55, "223_food_cart");
+            yield return Ext(new Vector3(-50.4f, 1.93f, 2.5f), new Vector3(-48, 1.52f, 5.6f), 55, "223_food_cart");
             // 训练营
             Tutorial.Begin(); yield return new WaitForSeconds(.5f);
-            yield return Ext(Tutorial.O + new Vector3(-1, 4.5f, -4), Tutorial.O + new Vector3(30, 0, 0), 70, "224_tutorial_overview");
+            yield return Ext(Tutorial.O + new Vector3(.65f, 3.3f, -3.8f), Tutorial.O + new Vector3(7.5f, 1.55f, 1), 75, "224_tutorial_overview");
             FP();
             Place(p, Tutorial.S(2) + new Vector3(-3, .05f, 0), 90); yield return new WaitForSeconds(.6f); yield return Grab(F("225_tutorial_range"));
             Tutorial.Runner.enabled = false;
-            m.ui.ForceOverlay("Menu"); yield return new WaitForSeconds(.3f); yield return Grab(F("226_menu_tutorial")); m.ui.ForceOverlay("");
+            m.ui.preview = 1; yield return new WaitForSeconds(.3f); yield return Grab(F("226_menu_tutorial")); m.ui.preview = 0;
             p.scripted = false;
         }
     }

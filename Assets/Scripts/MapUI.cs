@@ -71,6 +71,8 @@ namespace NeonSiege
         public static Color RoadColor(float x, float z)
         {
             if (!Food) return new Color(.30f, .33f, .38f);
+            if(Harbour.I&&z>=50)return Harbour.Water(new Vector3(x,0,z))?new Color(.29f,.79f,.94f):new Color(.68f,.96f,.89f);
+            if(Harbour.I&&z<=-50)return new Color(.99f,.77f,.60f);
             int zi = Arena.ZoneAt(new Vector3(x, 0, z));
             string n = zi >= 0 ? Arena.Zones[zi].name : "";
             if (n.Contains("主街") || n.Contains("中段十字") || n.Contains("中庭")) return new Color(.74f, .90f, .80f);
@@ -196,8 +198,20 @@ namespace NeonSiege
                     float hTop = Top(new Vector3(wx, 60f, wz), 61f, hits);
                     HeightCut[i] = hCut;
                     bool walk = NavMesh.SamplePosition(new Vector3(wx, Mathf.Max(hCut, 0) + .2f, wz), out NavMeshHit nh, .45f, NavMesh.AllAreas) && Mathf.Abs(nh.position.x - wx) < .3f && Mathf.Abs(nh.position.z - wz) < .3f;
+                    // 25 厘米像素中心容易漏掉墙边。对远离寻路面的像素补测覆盖范围。
+                    // 小于一格的墙边可能落在两个格心之间。只在未命中墙体且地面不可走时补测。
+                    if(!walk&&hCut<LowMax)
+                    {
+                        const float edge=Cell*.61f;
+                        if(Physics.SphereCast(new Vector3(wx,CutHeight,wz),edge,Vector3.down,out var hit,CutHeight,~0,QueryTriggerInteraction.Ignore)
+                            &&hit.point.y>LowMax&&!(hit.collider is CharacterController)&&!hit.collider.attachedRigidbody
+                            &&!hit.collider.name.StartsWith("出生区屏障")&&!NavMesh.SamplePosition(new Vector3(wx,.2f,wz),out _, .38f,NavMesh.AllAreas))
+                        {
+                            HeightCut[i]=hCut=hit.point.y;
+                        }
+                    }
                     K k;
-                    if (walk) k = nh.position.y >= PlatformMin ? K.Platform : K.Ground;
+                    if (walk)  k = nh.position.y >= PlatformMin ? K.Platform : K.Ground;
                     else if (hCut >= LowMax) k = hTop > CutHeight + .5f ? K.Tall : K.Wall;
                     else if (hTop > CutHeight + .5f) k = K.Tall;   // 4.5 m 以上的实心楼：射线从楼体内部出发打不到它，只能靠"顶上有东西 + 不可走"判断
                     else if (hCut >= .3f) k = K.Low;
@@ -514,6 +528,13 @@ namespace NeonSiege
             return Color.clear;
         }); } }
         // 果冻（弹床）
+        public static Texture2D Kit { get { return Paint("supply",40,(x,y)=>
+        {
+            System.Func<float,float,bool> hex=(u,v)=>Mathf.Abs(u)<.79f&&Mathf.Abs(u)*.54f+Mathf.Abs(v)<.94f;
+            if(!hex(x,y))return Color.clear;
+            if(InBox(x,y,0,0,.16f,.51f)||InBox(x,y,0,0,.51f,.16f))return Color.white;
+            return Outline(true,new Color(.12f,.73f,.66f),x,y,hex);
+        });} }
         public static Texture2D Jelly { get { return Paint("jelly", 36, (x, y) =>
         {
             System.Func<float, float, bool> b = (a, c) => InCircle(a, c, 0, -.3f, .78f) && c >= -.5f || InBox(a, c, 0, -.6f, .85f, .12f);
@@ -612,9 +633,17 @@ namespace NeonSiege
     }
 
     // ================================================================ 画小地图 / 大地图（GameUI 只负责外框和位置）
-    public class MapUI : MonoBehaviour
+    public partial class MapUI : MonoBehaviour
     {
         public static MapUI I;
+        // 在边缘把取景中心往场内推，箭头、方向扇区与世界物件使用同一个坐标变换。
+        public static Vector3 MiniFocus(Vector3 player)
+        {
+            float margin = MiniRadius * .73f;
+            var focus = new Vector3(Mathf.Clamp(player.x, -Arena.HalfX+margin, Arena.HalfX-margin), player.y,
+                Mathf.Clamp(player.z, -Arena.HalfZ+margin, Arena.HalfZ-margin));
+            return player + Vector3.ClampMagnitude(focus - player, MiniRadius*.66f);
+        }
         public static float MiniRadius = 40f;        // 小地图半径（35–50 m）
         public static float MiniGearRange = 40f;     // 小地图只画 40 m 内的机关
         public static float LastSeenFade = 4f;        // 敌人最后位置淡出（3–5 s）
@@ -643,14 +672,22 @@ namespace NeonSiege
         }
         void Awake() { I = this; }
         void OnDestroy() { if (I == this) { I = null; MapBase.Dispose(); } }
+        internal static void ResetRoster()
+        {
+            LastIconPos.Clear();
+            if (!I) return;
+            I.lastSeen.Clear();
+            I.state.Clear();
+            I.dirtyAll = true;
+        }
         public static void MarkDirty() { if (I != null) I.dirtyAll = true; }
 
         void Update()
         {
             var m = Match.I; if (m == null || Arena.I == null || !Arena.I.navReady) return;
-            if (!MapBase.Built) { if (!MapBase.Building) MapBase.BuildBegin(); if (MapBase.BuildStep(6f)) SnapshotState(); return; }
-            if (dirtyAll) { dirtyAll = false; PollChanges(true); }
-            if (Time.time >= nextPoll) { nextPoll = Time.time + .5f; PollChanges(false); }
+            if (!TwinWard.Active && !MapBase.Built) { if (!MapBase.Building) MapBase.BuildBegin(); if (MapBase.BuildStep(6f)) SnapshotState(); return; }
+            if (!TwinWard.Active && dirtyAll) { dirtyAll = false; PollChanges(true); }
+            if (!TwinWard.Active && Time.time >= nextPoll) { nextPoll = Time.time + .5f; PollChanges(false); }
             var p = m.player;
             if (p != null)
                 foreach (var f in m.fighters)
@@ -710,12 +747,12 @@ namespace NeonSiege
             foreach (var z in Arena.Zones) if (!string.IsNullOrEmpty(z.foodName) && z.foodName != z.name && h.Contains(z.name)) h = h.Replace(z.name, z.foodName);
             return h.Replace("进攻方出生点", "进攻方出餐起点").Replace("防守方出生点", "防守方出餐起点").Replace("攻方出生", "西门备餐区").Replace("守方", "东门");
         }
-        public static string MapTitle { get { return ToonAssets.Available ? "霓城 · 旧港夜市美食街" : "霓城 · 旧港夜市街区"; } }
+        public static string MapTitle { get { return TwinWard.Active?"莓果夜市 · 双环街区":ToonAssets.Available ? "霓城 · 旧港夜市美食街" : "霓城 · 旧港夜市街区"; } }
 
         static void Styles()
         {
             if (lbl != null) return;
-            font = Resources.Load<Font>("NotoSansSC");
+            font = Candy.BodyFont;
             lbl = new GUIStyle(GUI.skin.label) { font = font, fontSize = 12, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             lblBig = new GUIStyle(GUI.skin.label) { font = font, fontSize = 17, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             tiny = new GUIStyle(GUI.skin.label) { font = font, fontSize = 11, alignment = TextAnchor.MiddleCenter };
@@ -737,13 +774,18 @@ namespace NeonSiege
             var m = Match.I; if (m == null || p == null) return;
             Vector2 c = panel.center; float R = Mathf.Min(panel.width, panel.height) / 2 - 10;
             bool rotate = GameSettings.MinimapRotate;
-            var v = new MapView { center = c, worldCenter = p.transform.position, pxPerM = R / MiniRadius, rotDeg = rotate ? -p.yaw : 0, clipRadius = R };
+            var v = new MapView { center = c, worldCenter = ToonAssets.Available ? MiniFocus(p.transform.position) : p.transform.position, pxPerM = R / MiniRadius, rotDeg = rotate ? -p.yaw : 0, clipRadius = R };
             LastMini = v; LastMiniRot = v.rotDeg; LastMiniTexts.Clear(); MiniKinds.Clear(); MapIcons.Recording = MiniKinds; MiniFrames++;
             bool food = ToonAssets.Available;
             // 奶油色描边 + 糖粒
             MapGL.Disc(c, R + 7, food ? new Color(1f, .93f, .86f, .95f) : new Color(.08f, .1f, .14f, .9f));
             if (food) for (int i = 0; i < 12; i++) { var q = CombatHud.ArcPoint(c, R + 3.5f, i * 30 + 15); MapGL.Disc(q, 1.6f, new Color(1f, .6f, .8f, .9f), 8); }
-            if (MapBase.Built && MapBase.TexMini != null)
+            if (TwinWard.Active)
+            {
+                var vv=v;
+                MapGL.TexDisc(c,R,TwinBase,g=>TwinUV(vv.Unmap(g)),Color.white);
+            }
+            else if (MapBase.Built && MapBase.TexMini != null)
             {
                 var tex = MapBase.TexMini; var vv = v;
                 MapGL.TexDisc(c, R, tex, g => MapBase.UV(vv.Unmap(g)), Color.white);
@@ -752,13 +794,14 @@ namespace NeonSiege
             // L5 动态区域
             DynamicAreas(v, p, false);
             // L1 结构：门 / 蒸笼门 / 蛋糕墙（只画范围内）
-            Structures(v, p, false);
+            if (TwinWard.Active) TwinPlaces(v,p,false);
+            else Structures(v, p, false);
             // L2 目标：包点 / 出生 / 大锅
-            Objectives(v, p, false);
+            if(!TwinWard.Active)Objectives(v, p, false);
             // L4 机关：40 m 内、能用的
-            if (food) Gear(v, p, false);
+            if (!TwinWard.Active && food) Gear(v, p, false);
             // L6 食材候选 + 联动星
-            IngredientLayer(v, p, false);
+            if(!TwinWard.Active)IngredientLayer(v, p, false);
             LinkHud.MapDraw(w => { var a = v.Map(w); return v.Inside(a, 6) ? a : new Vector2(-9999, -9999); }, false);
             // L7 / L8 队伍 + 敌情
             Fighters(v, p, false);
@@ -766,10 +809,13 @@ namespace NeonSiege
             // 自己：白箭头 + 视野扇形
             float fov = Camera.main != null ? Camera.main.fieldOfView * Camera.main.aspect * .62f : 75f;
             float heading = rotate ? 0 : p.yaw;
-            MapGL.Wedge(c, R * .45f, heading - fov / 2, heading + fov / 2, new Color(1, 1, 1, .16f));
-            MapIcons.Draw(c, 18, MapIcons.Arrow, Color.white, heading);
+            Vector2 player = v.Map(p.transform.position);
+            float fovRadius = Mathf.Min(R*.45f,R-Vector2.Distance(c,player));
+            MapGL.Wedge(player, fovRadius, heading - fov / 2, heading + fov / 2, new Color(1, 1, 1, .16f));
+            if (ToonAssets.Available) MapGL.Disc(player, 10, Candy.Ink);
+            MapIcons.Draw(player, 18, MapIcons.Arrow, Color.white, heading);
             // 北向标记
-            Vector2 n = v.Map(p.transform.position + Vector3.forward * MiniRadius * 1.08f);
+            Vector2 n = v.Map(v.worldCenter + Vector3.forward * MiniRadius * 1.08f);
             n = c + (n - c).normalized * (R + 7);
             Txt(new Rect(n.x - 10, n.y - 9, 20, 18), "N", tiny, food ? new Color(.5f, .25f, .4f) : Color.white, false);
             MapIcons.Recording = null;
@@ -787,6 +833,7 @@ namespace NeonSiege
             Styles();
             var m = Match.I; if (m == null || p == null) return;
             bool food = ToonAssets.Available;
+            if(TwinWard.Active){TwinMap(r,p);return;}
             float pxPerM = Mathf.Min(r.width / MapBase.SizeX, r.height / MapBase.SizeZ);
             var v = new MapView { center = r.center, worldCenter = Vector3.zero, pxPerM = pxPerM, rotDeg = 0, clipRadius = 0 };
             LastBig = v; LastLabelRects.Clear(); LastLabelTexts.Clear(); LastIconPos.Clear(); BigFrames++;
@@ -839,6 +886,7 @@ namespace NeonSiege
                 l.Add((MapIcons.Pot(new Color(1f, .45f, .3f)), Color.white, "火锅 / 关东煮（冒烟）"));
                 l.Add((MapIcons.Teapot, Color.white, "蒸汽阀（就绪 / 喷气 / 冷却环）"));
                 l.Add((MapIcons.Jelly, Color.white, "果冻弹床"));
+                if(Crossroads.Five)l.Add((MapIcons.Kit,Color.white,"街角补给 · 按住 G 取，K 使用"));
                 l.Add((MapIcons.Station(KitchenStation.Kind.MilkTea), Color.white, "奶茶机 · 烤箱 · 冰柜 · 回血炉"));
                 l.Add((MapIcons.Bag, Color.white, "外卖落点"));
                 l.Add((MapIcons.Ingredient("Egg"), Color.white, "食材 · 大圈 = 能和手上凑成菜"));
@@ -981,6 +1029,11 @@ namespace NeonSiege
             foreach (var jp in JumpPad.All) { if (jp == null || !Near(jp.transform.position)) continue; Vector2 a = v.Map(jp.transform.position); if (!v.Inside(a, 4)) continue; MapIcons.Draw(a, sz * .85f, MapIcons.Jelly, Color.white); }
             foreach (var it in Interactable.All)
             {
+                if(Crossroads.Five&&it is SteamCart cart&&Near(cart.transform.position))
+                {
+                    var pt=v.Map(cart.transform.position);
+                    if(v.Inside(pt,4)&&(big||cart.Ready))MapIcons.Draw(pt,sz*1.09f,MapIcons.Kit,cart.Ready?Color.white:Color.gray);
+                }
                 if (!(it is KitchenStation k) || !Near(k.transform.position)) continue;
                 Vector2 a = v.Map(k.transform.position); if (!v.Inside(a, 4)) continue;
                 float cd = k.CooldownLeft(p); bool grey = cd > 0;

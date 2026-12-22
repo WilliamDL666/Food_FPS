@@ -15,18 +15,17 @@ namespace NeonSiege
             Color sleeve = Color.Lerp(team, Color.white, .1f);
             foreach (var r in arms.GetComponentsInChildren<Renderer>(true))
             {
-                var mats = r.materials; bool any = false;
+                var mats = r.sharedMaterials; bool any = false;
                 for (int i = 0; i < mats.Length; i++)
                 {
+                    if (!mats[i]) continue;
                     string n = System.Text.RegularExpressions.Regex.Replace(mats[i].name.Replace(" (Instance)", ""), @"\.\d+$", "");   // Blender 导出可能带 .001
                     Color c = n == "FPArm_Sleeve" || n == "FPArm_Skin" ? sleeve : n == "FPArm_Cuff" ? hero : FPArmsUnset;
                     if (c.r < 0) continue;
-                    if (mats[i].HasProperty("baseColorFactor")) mats[i].SetColor("baseColorFactor", c);
-                    if (mats[i].HasProperty("_Color")) mats[i].SetColor("_Color", c);
-                    if (mats[i].HasProperty("_BaseColor")) mats[i].SetColor("_BaseColor", c);
+                    mats[i] = ToonAssets.Painted(mats[i], c);
                     any = true;
                 }
-                if (any) r.materials = mats;
+                if (any) r.sharedMaterials = mats;
             }
         }
         public static Color FPArmColor(Transform arms, string matName)   // 测试用：读手臂某个材质的当前颜色（找不到返回 FPArmsUnset）
@@ -341,8 +340,8 @@ namespace NeonSiege
             return av;
         }
 
-        public static readonly Vector3 ProneSquash = new Vector3(1.08f, .88f, 1.04f);
-        float toonScale;
+        public static readonly Vector3 ProneSquash = new Vector3(1.08f, .781f, 1.04f);
+        float toonScale, candyFlinchAt=-10;
 
         void UpdateToon()
         {
@@ -380,7 +379,12 @@ namespace NeonSiege
             bool oldProne = owner.Prone && !proneClip;   // 旧模型没有 Prone 动作时才用 V20 的"前倾 72°"
             body.localRotation = Quaternion.Slerp(body.localRotation, Quaternion.Euler(oldProne ? 72f : -flinch * 8f, 0, flinch * 4f), Time.deltaTime * 10f);
             body.localPosition = Vector3.Lerp(body.localPosition, oldProne ? new Vector3(0, .25f, -.55f) : Vector3.zero, Time.deltaTime * 10f);
-            if (toonScale > 0) transform.localScale = Vector3.Lerp(transform.localScale, (proneClip ? ProneSquash : Vector3.one) * toonScale, Time.deltaTime * 10f);   // 趴下时"摊成煎饼"：模型压扁一点（body 的缩放留给变大 / 蛋糕）
+            if (toonScale > 0)
+            {
+                float squash=CandyFeedback.Calm?0:CandyFeedback.Bounce(Time.time-candyFlinchAt,GameSettings.Brisk);
+                var visual=proneClip?ProneSquash:new Vector3(1+.092f*squash,1-.14f*squash,1+.092f*squash);
+                transform.localScale=Vector3.Lerp(transform.localScale,visual*toonScale,1-Mathf.Exp(-Time.deltaTime*(proneClip?10:29)));
+            }   // 趴下时"摊成煎饼"：模型压扁一点（body 的缩放留给变大 / 蛋糕）
             flinch = Mathf.MoveTowards(flinch, 0, Time.deltaTime * 5f);
         }
 
@@ -488,7 +492,7 @@ namespace NeonSiege
         public void MuzzleFlash() { flashUntil = Time.time + .05f; if (flashLight != null) flashLight.intensity = 3f; }
         public void Flinch()
         {
-            flinch = 1f; flashUntil2 = Time.time + .08f;
+            candyFlinchAt=Time.time; flinch = 1f; flashUntil2 = Time.time + .08f;
             if (bodyRenderers == null) return;
             foreach (var r in bodyRenderers) { r.GetPropertyBlock(mpb); mpb.SetColor("_EmissionColor", new Color(1f, .9f, .85f) * 1.6f); mpb.SetColor("emissiveFactor", new Color(1f, .9f, .85f) * 1.2f); r.SetPropertyBlock(mpb); }
             hitUntil = Time.time + .28f;

@@ -100,7 +100,9 @@ namespace NeonSiege
             foreach (var t in model.GetComponentsInChildren<Transform>()) if (t.name == "Head" && t.GetComponent<Renderer>() == null) headBone = t;
             foreach (var rr in model.GetComponentsInChildren<Renderer>()) if (rr.enabled && !IsGunNode(rr.name)) { if (!any) { b = rr.bounds; any = true; } else b.Encapsulate(rr.bounds); }
             if (headBone == null || !any) return;
-            var hat = Object.Instantiate(pf); hat.name = "美食帽子";
+            string kind = string.IsNullOrEmpty(overrideHat) ? HatFor(r) : overrideHat;
+            var detail = Available ? BerryMarket.Model("Hat_" + kind, null, Vector3.zero) : null;
+            var hat = detail != null ? detail.gameObject : Object.Instantiate(pf); hat.name = "美食帽子";
             foreach (var c in hat.GetComponentsInChildren<Collider>()) Object.Destroy(c);
             hat.transform.localScale = Vector3.one * model.transform.lossyScale.y;
             hat.transform.position = new Vector3(headBone.position.x, b.max.y - .05f * model.transform.lossyScale.y, headBone.position.z);
@@ -151,14 +153,30 @@ namespace NeonSiege
         }
 
         // Body colour = team colour (instant friend/foe read), helmet + shoulder pads = hero colour.
+        // Fixed team/hero palette. Requesting Renderer.materials clones every slot,
+        // including unchanged gloves and faces, each time the lobby replaces a roster.
+        static readonly Dictionary<(Material,Color),Material> palette = new Dictionary<(Material,Color),Material>();
+        internal static Material Painted(Material source, Color c)
+        {
+            var key = (source,c);
+            if (palette.TryGetValue(key, out var m) && m) return m;
+            m = new Material(source) { name = source.name };
+            if (m.HasProperty("baseColorFactor")) m.SetColor("baseColorFactor", c);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            palette[key] = m;
+            return m;
+        }
+
         public static void Recolor(GameObject model, Color team, Color hero)
         {
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
             {
                 if (IsGunNode(r.name)) continue;
-                var mats = r.materials;
+                var mats = r.sharedMaterials; bool changed = false;
                 for (int i = 0; i < mats.Length; i++)
                 {
+                    if (!mats[i]) continue;
                     string n = System.Text.RegularExpressions.Regex.Replace(mats[i].name.Replace(" (Instance)", ""), @"\.\d+$", "");   // V18：Blender 导出会加 .001 后缀
                     Color? c = null;
                     bool head = r.name == "Head" || r.name.EndsWith("_Head");
@@ -167,11 +185,10 @@ namespace NeonSiege
                     else if (n == "Grey" && (head || r.name.StartsWith("ShoulderPad") || r.name == "Character_Enemy")) c = Color.Lerp(hero, Color.white, .15f);
                     else if (n == "Pants") c = Color.Lerp(team, new Color(.15f, .15f, .18f), .55f);
                     if (c == null) continue;
-                    if (mats[i].HasProperty("baseColorFactor")) mats[i].SetColor("baseColorFactor", c.Value);
-                    if (mats[i].HasProperty("_Color")) mats[i].SetColor("_Color", c.Value);
-                    if (mats[i].HasProperty("_BaseColor")) mats[i].SetColor("_BaseColor", c.Value);
+                    mats[i] = Painted(mats[i], c.Value);
+                    changed = true;
                 }
-                r.materials = mats;
+                if (changed) r.sharedMaterials = mats;
             }
         }
     }

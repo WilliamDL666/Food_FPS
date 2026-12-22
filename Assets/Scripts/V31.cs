@@ -169,6 +169,12 @@ namespace NeonSiege
         {
             if (!Free(p, new Vector3(1.2f, .6f, .7f))) { Debug.Log("NEON_V31 cart skip " + label); return; }
             var root = new GameObject("小吃车 · " + label); root.transform.SetParent(Root.transform, false); root.transform.position = p; root.transform.rotation = Quaternion.Euler(0, yaw, 0);
+            if (BerryMarket.Cart(root.transform, label))
+            {
+                AddCartCover(root);
+                Stalls++;
+                return;
+            }
             var m = Arena.Model("Toon/FoodScenes/FoodCart");
             var body = Solid(Color.Lerp(c, Color.white, .45f), .45f); var trimM = Solid(c, .5f); var wheel = Solid(new Color(.25f, .18f, .22f), .3f);
             if (m != null) { foreach (var col in m.GetComponentsInChildren<Collider>()) Object.Destroy(col); Arena.Fit(m, new Vector3(2.2f, 0, 0)); m.transform.SetParent(root.transform, false); }
@@ -184,10 +190,14 @@ namespace NeonSiege
                 var mpb = new MaterialPropertyBlock(); mpb.SetVector("_MainTex_ST", new Vector4(1, 1, 0, 0)); awn.GetComponent<Renderer>().SetPropertyBlock(mpb);
                 Prim(PrimitiveType.Cube, "招牌", T.TransformPoint(0, 2.75f, -.8f), new Vector3(1.6f, .42f, .06f), trimM, T, false, R);
             }
-            var bc = root.AddComponent<BoxCollider>(); bc.center = new Vector3(0, .58f, 0); bc.size = new Vector3(2.2f, 1.16f, 1.1f);
-            var ob = root.AddComponent<UnityEngine.AI.NavMeshObstacle>(); ob.shape = UnityEngine.AI.NavMeshObstacleShape.Box; ob.size = bc.size; ob.center = bc.center; ob.carving = true;
+            AddCartCover(root);
             SignText(label, root.transform.TransformPoint(0, 2.75f, -.84f), yaw + 180, c);
             Stalls++;
+        }
+        static void AddCartCover(GameObject root)
+        {
+            var bc = root.AddComponent<BoxCollider>(); bc.center = new Vector3(0, .58f, 0); bc.size = new Vector3(2.2f, 1.16f, 1.1f);
+            var ob = root.AddComponent<UnityEngine.AI.NavMeshObstacle>(); ob.shape = UnityEngine.AI.NavMeshObstacleShape.Box; ob.size = bc.size; ob.center = bc.center; ob.carving = true;
         }
         static void TableSet(Vector3 p)
         {

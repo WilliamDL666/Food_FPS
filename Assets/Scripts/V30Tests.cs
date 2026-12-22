@@ -88,6 +88,26 @@ namespace NeonSiege
                 Check("M141", "道具随机位置（V30）：食材 / 零食 / 可射爆 / 蒸汽阀 / 曼妥思 / 厨房都有候选点（≥ 80% 的道具有 3 个以上）；每回合换位 ≥ 50%，换完都在寻路网格上、互不重叠，两次结果不一样；能还原",
                     ok, sb.ToString().Trim() + " · 共 " + n + " 个，3+ 候选 " + multi + "，换位 " + moved + "，两次不同 " + diff + "，在网格上=" + onNav + (off.Count > 0 ? "（" + string.Join(" ", off) + "）" : "") + "，重叠 " + tooClose + "，还原=" + restored);
             }
+            // 针对候选点耗尽、直接回退到已占原位的情况，测试后归还随机序列与回合计数。
+            var prevRng=V30.Rng;int priorShuffles=V30.Shuffles;
+            float closest=float.MaxValue;int overlaps=0;
+            try
+            {
+                V30.Rng=new System.Random(3926);
+                for(int trial=0;trial<50;trial++)
+                {
+                    V30.Shuffle();
+                    for(int i=0;i<V30.Slots.Count;i++)
+                    for(int j=i+1;j<V30.Slots.Count;j++)
+                    {
+                        float d=Links.Flat(V30.Slots[i].t.position,V30.Slots[j].t.position);
+                        closest=Mathf.Min(closest,d);
+                        if(d<.9f)overlaps++;
+                    }
+                }
+            }
+            finally{V30.Restore();V30.Rng=prevRng;V30.Shuffles=priorShuffles;}
+            Check("M177","连续 50 次道具换位不重叠",V30.Slots.Count>1 && overlaps==0,$"道具 {V30.Slots.Count}，最小间距 {closest:F3}，重叠 {overlaps}");
         }
     }
 }

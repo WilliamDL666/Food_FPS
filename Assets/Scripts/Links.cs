@@ -103,7 +103,7 @@ namespace NeonSiege
         {
             if (brFrame == Time.frameCount) return brCache;
             brFrame = Time.frameCount; brCache.Clear();
-            if (Arena.I == null) return brCache;
+            if (Arena.I == null || TwinWard.Active) return brCache;
             foreach (var d in Arena.I.destructibles)
                 if (d != null && !d.Alive && d.name.Contains("墙洞"))
                     brCache.Add(new Breach { key = d, crate = d, center = d.transform.position, rot = d.transform.rotation, width = 1.95f, height = 2.3f });
@@ -154,7 +154,7 @@ namespace NeonSiege
         {
             if (frFrame == Time.frameCount) return frCache;
             frFrame = Time.frameCount; frCache.Clear();
-            if (Arena.I == null) return frCache;
+            if (Arena.I == null || TwinWard.Active) return frCache;
             foreach (var s in Arena.I.shutters)
                 if (s != null && s.Width <= Config.ShieldDockMaxWidth + .01f)
                     frCache.Add(new Frame { key = s, center = s.transform.position, rot = s.transform.rotation, width = s.Width, height = s.Height, open = s.open && !s.Moving, name = s.gate ? "蒸笼门" : "卷帘门" });
@@ -234,14 +234,16 @@ namespace NeonSiege
             var pe = plume.emission; pe.rateOverTime = 30; var psh = plume.shape; psh.shapeType = ParticleSystemShapeType.Cone; psh.angle = 12; psh.radius = .6f;
             plume.GetComponent<ParticleSystemRenderer>().material = Fx.Smoke;
             var ring = new GameObject("辣雾范围").AddComponent<LineRenderer>(); ring.transform.SetParent(go.transform, false);
-            ring.material = Fx.Additive; ring.startWidth = ring.endWidth = .35f; ring.startColor = ring.endColor = new Color(.85f, 1f, .2f, 1f); ring.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // V24：边界圈加粗加亮（远处一眼看见）
+            ring.material = Fx.Additive; ring.startWidth = ring.endWidth = .143f; ring.startColor = ring.endColor = new Color(.85f, 1f, .2f, 1f); ring.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // V24：边界圈加粗加亮（远处一眼看见）
             Skills.Circle(ring, Skills.GroundAt(at + Vector3.up), R);
             var l = new GameObject("辣雾光").AddComponent<Light>(); l.transform.SetParent(go.transform, false); l.transform.localPosition = Vector3.up * 1.5f; l.color = Skills.Mustard; l.range = R * 1.6f; l.intensity = 2.2f;
             // V24：地面铺一层半透明黄绿圆盘，和边界圈一起扩散（只是表现，判定半径不变）
             var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Object.Destroy(disc.GetComponent<Collider>()); disc.name = "辣雾地面"; disc.transform.SetParent(go.transform, true);
-            disc.transform.position = Skills.GroundAt(at + Vector3.up) + Vector3.up * .04f; disc.transform.localScale = new Vector3(1.2f, .004f, 1.2f);
+            // 从锅座取地面，避免信标、锅沿把区域标识托到玩家眼前。
+            Vector3 basePoint=Skills.GroundAt(at-Vector3.up*.42f);
+            disc.transform.position = basePoint + Vector3.up * .04f; disc.transform.localScale = new Vector3(1.2f, .004f, 1.2f);
             var dr = disc.GetComponent<Renderer>(); dr.sharedMaterial = new Material(Shader.Find("Sprites/Default")) { color = new Color(.75f, 1f, .15f, .22f) }; dr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; dr.receiveShadows = false;
-            var gr = go.AddComponent<MustardGrow>(); gr.R = R; gr.born = Time.time; gr.ps = ps; gr.ring = ring; gr.disc = disc.transform; gr.ground = Skills.GroundAt(at + Vector3.up);   // 1.75 s 从锅口扩散到最大
+            var gr = go.AddComponent<MustardGrow>(); gr.R = R; gr.born = Time.time; gr.ps = ps; gr.ring = ring; gr.disc = disc.transform; gr.ground = basePoint;   // 1.75 s 从锅口扩散到最大
             Skills.spawned.Add(go);
             return go;
         }
@@ -251,6 +253,7 @@ namespace NeonSiege
         public static List<Steam> SteamSources()
         {
             var l = new List<Steam>();
+            if(TwinWard.Active)return l;
             // V23：冰淇淋散热气改局部，只剔除被散掉的那些蒸汽源
             foreach (var h in HotpotHazard.All) if (h != null && !SteamCloud.SuppressedAt(h.SteamCenter)) l.Add(new Steam { key = h, center = h.SteamCenter, name = h.name.Contains("关东煮") ? "关东煮热气" : "火锅热气" });
             foreach (var v in SteamValve.Valves) if (v != null && v.Active && !SteamCloud.SuppressedAt(v.CloudCenter)) l.Add(new Steam { key = v, center = v.CloudCenter, name = v is HotpotKnob ? "开大火的火锅" : v.transform.position.x < 5f ? "后厨蒸汽阀" : "蒸汽阀" });
@@ -307,14 +310,20 @@ namespace NeonSiege
             if (m != null)
             {
                 m.OnLink(k);
+                if(Candy.On)
+                {
+                    if(by!=null && by==m.player && !Tutorial.Active)m.menu.Link(k);
+                    SweetBurst.Link(k,at);
+                }
                 m.Feed("★ 联动 · " + (by != null ? Config.TeamName(by.team) + " " + by.Hero.name : "") + "「" + Name(k) + "」" + (string.IsNullOrEmpty(detail) ? "" : " · " + detail), Gold);
                 if (m.autoplay) Debug.Log("NEON_LINK r" + m.round + " " + Ids[(int)k] + " " + (by != null ? by.Hero.name : "-") + " at=" + at.ToString("F0"));
                 if (by != null) foreach (var b in m.fighters) if (b.team != by.team && b.alive && Vector3.Distance(b.transform.position, at) < 40f && b.TryGetComponent(out Bot bb)) bb.Hear(by, at, 1f);
             }
-            Fx.Shockwave(Skills.GroundAt(at + Vector3.up * .5f), 4.5f, Gold, .6f);
-            Fx.Burst(at, Vector3.up, Gold, 36, 4.5f, .1f, .8f, .2f);
+            var flashGround=k==LinkKind.MustardPot?Skills.GroundAt(at-Vector3.up*1.42f):Skills.GroundAt(at + Vector3.up * .5f);
+            Fx.Shockwave(flashGround,4.5f,Gold,.6f);
+            Fx.Burst(at, Vector3.up, Gold, Candy.On?10:36, 4.5f, .1f, .8f, .2f);
             Fx.Burst(at, Vector3.up, new Color(1f, .95f, .7f), 14, 2.5f, .18f, .5f, -.1f);
-            Fx.Flash(at, Gold, 5f, 10f, .5f);
+            if(!CandyFeedback.Calm)Fx.Flash(at, Gold, 5f, Candy.On?4f:10f, .5f);
             Sound(k, at);
         }
         public static string LastSound = "";
@@ -388,7 +397,7 @@ namespace NeonSiege
                     Vector3 gp = Skills.GroundPoint(f, 22f);
                     if (SteamNear(gp, Config.NoiseRadius + .5f, out var st)) { a.any = true; a.ok = CandySteam.Active(st.key) || SteamArea.CanSpawnBlind || st.key is SteamValve; a.at = st.center; }
                     else if (Arena.I != null && Match.I != null)
-                        foreach (var cam in Arena.I.cams) if (cam != null && cam.Working && cam.Team != f.team && Flat(cam.transform.position, gp) <= Config.NoiseRadius + .5f) { a.any = true; a.ok = !LinkPlus.Gummed(cam); a.at = cam.transform.position; a.kind = LinkKind.CamGum; break; }   // V23 d 副联动
+                        foreach (var cam in Arena.I.cams) if (cam != null && cam.isActiveAndEnabled && cam.Working && cam.Team != f.team && Flat(cam.transform.position, gp) <= Config.NoiseRadius + .5f) { a.any = true; a.ok = !LinkPlus.Gummed(cam); a.at = cam.transform.position; a.kind = LinkKind.CamGum; break; }   // V23 d 副联动
                     break;
                 }
             }
@@ -403,6 +412,7 @@ namespace NeonSiege
         {
             if (elFrame == Time.frameCount && elRole == r) return elCache;
             elFrame = Time.frameCount; elRole = r; elCache.Clear();
+            if(TwinWard.Active)return elCache;
             string line = Bubble(For(r));
             switch (r)
             {
@@ -495,7 +505,7 @@ namespace NeonSiege
     public static class Pings
     {
         public static readonly List<Ping> Live = new List<Ping>();
-        public static int Total;
+        public static int Total, PlayerTotal;
         static readonly Dictionary<Fighter, float> cd = new Dictionary<Fighter, float>();
         public static void Clear() { Live.Clear(); cd.Clear(); }
         public static void Tick() { Live.RemoveAll(p => p.Age > p.Life); }
@@ -562,7 +572,7 @@ namespace NeonSiege
             var p = new Ping { kind = kind, link = link, pos = pos, team = f.team, owner = f, target = target, born = Time.time };
             p.line = Line(kind, link);
             p.label = kind == PingKind.Enemy ? "敌人" : kind == PingKind.Here ? "这里" : "★ " + Links.ElementName(link);
-            Live.Add(p); Total++; m.OnPing();
+            Live.Add(p); Total++; if(f==m.player)PlayerTotal++; m.OnPing();
             var pl = m.player;
             if (pl != null && SameTeam(pl, f))
             {
@@ -593,21 +603,9 @@ namespace NeonSiege
         public static float LastAt = -9; public static Role LastRole; public static string LastSound = "", LastBanner = "";
         public static int Warned;
         public static void Clear() { Statuses.Clear(); }
-        public static string Counter(Role r)
-        {
-            switch (r)
-            {
-                case Role.Falcon: return "往侧面躲开正面";
-                case Role.Rivet: return "饭团墙能翻越";
-                case Role.Ironwall: return "拖 8 秒或把人逼出罩子";
-                case Role.Raven: return "5 秒内别硬拼，换位";
-                case Role.Ember: return "马上离开红色落点圈";
-                default: return "走出 11 米范围";
-            }
-        }
+        public static string Counter(Role r) => Signature.Counter[(int)r];
         public static void OnUlt(Fighter f, Vector3 ground)
         {
-            if (f.role == Role.Ember) CandleRing.Spawn(ground);   // 落点圈：双方都看得到（时间不变：第一根蜡烛仍在 0.3 s 后落下）
             var m = Match.I; var p = m != null ? m.player : null;
             if (p == null || f == p || Pings.SameTeam(f, p)) return;
             LastAt = Time.time; LastRole = f.role; Warned++;
@@ -615,16 +613,10 @@ namespace NeonSiege
             if (m.ui != null) m.ui.UltBanner(LastBanner, FoodGuide.UltEffect(f.role) + " · " + Counter(f.role), new Color(1f, .4f, .35f));
             PlaySound(f.role);
             if (!p.alive) return;
-            float d = Vector3.Distance(p.transform.position, f.transform.position);
-            switch (f.role)
-            {
-                case Role.Raven: Add("被回转寿司雷达扫到 · 全图透视 5 秒", 5f, Skills.Mustard, null); break;
-                case Role.Phantom: if (Vector3.Distance(p.transform.position, ground) < 11f) Add("糖霜风暴 · 看不清、变慢 6 秒", 6f, new Color(1f, .6f, .9f), null); break;
-                case Role.Ember: Add("蜡烛轰炸落点 · 快离开红圈", 2.6f, new Color(1f, .35f, .3f), () => CandleRing.Covers(p.transform.position)); break;
-                case Role.Falcon:
-                    if (d < 25f && Vector3.Angle(Quaternion.Euler(0, f.yaw, 0) * Vector3.forward, p.transform.position - f.transform.position) < 35f) Add("双层汉堡冲撞冲过来了 · 往侧面躲", 1.4f, new Color(1f, .6f, .25f), null);
-                    break;
-            }
+            var cast=Signature.Last(f.role);
+            if(!cast)return;
+            Add(Signature.Names[(int)f.role]+" · "+Counter(f.role),Mathf.Min(5,cast.life),f.Hero.tint,
+                ()=>cast&&cast.gameObject.activeInHierarchy&&(cast.role!=Role.Ember||cast.Covers(p.transform.position)));
         }
         static void Add(string t, float secs, Color c, System.Func<bool> live) { Statuses.Add(new Status { text = t, until = Time.time + secs, color = c, live = live }); }
         static void PlaySound(Role r)
@@ -724,7 +716,7 @@ namespace NeonSiege
             var p = m.player; if (p == null) return;
             Styles();
             GUI.depth = -4;
-            float s = Mathf.Clamp(Screen.height / 1080f, .7f, 1.6f); GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1));
+            float s = Candy.On?Candy.Scale(Screen.width, Screen.height):Mathf.Clamp(Screen.height / 1080f, .7f, 1.6f); GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1));
             float W = Screen.width / s, H = Screen.height / s;
             var cam = Camera.main;
             // ---- 标记（世界图标）
@@ -785,12 +777,22 @@ namespace NeonSiege
                 }
             }
             // ---- 瞄准可联动元素：准星旁金色星 + 底部组合提示（元素 + 技能 → 结果）（LINK-7）
-            if (Aim.any && m.CanAct)
+            if (!p.Inspecting && Aim.any && m.CanAct && (!Candy.On || !GameUI.TeachingLink) && !p.bombBusy && !(Tutorial.Active && Aim.kind==LinkKind.ColaBounce))
             {
                 Color c = Aim.ok ? Links.Gold : new Color(1f, .4f, .35f);
                 float pulse = .75f + .25f * Mathf.Sin(Time.time * 7f);
-                Txt(new Rect(W / 2 + 14, H / 2 - 40, 40, 30), "★", new GUIStyle(big) { fontSize = 22 }, new Color(c.r, c.g, c.b, pulse));
+                if(!p.FoodAim) Txt(new Rect(W / 2 + 14, H / 2 - 40, 40, 30), "★", new GUIStyle(big) { fontSize = 22 }, new Color(c.r, c.g, c.b, pulse));
                 string combo = Links.ElementName(Aim.kind) + "  +  " + p.Hero.skill.Name + "  →  " + (Aim.ok ? Links.Name(Aim.kind) : "已被占用");
+                if(Candy.On)
+                {
+                    string hint=Aim.ok?(Aim.kind==LinkKind.ColaBounce?"F   冲刺上果冻弹床":"F   "+Links.Bubble(Aim.kind).Replace("★ ","")):"暂不可用    "+Aim.text;
+                    Rect shortBar=new Rect(W/2-232,H-81,464,51);
+                    Candy.Ring(shortBar,Candy.PlumLo,25,0);
+                    Candy.Ring(shortBar,c,25,3);
+                    Icons.Draw(new Rect(shortBar.x+15,shortBar.y+7,36,36),Icons.Skill(p.role),c);
+                    Txt(new Rect(shortBar.x+49,shortBar.y,394,51),hint,new GUIStyle(st){fontSize=20,fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter},c);
+                    return;
+                }
                 float tw = combo.Length * 17 + 70;
                 Rect r = new Rect(W / 2 - tw / 2, H - 132, tw, 44);
                 Fill(r, new Color(.18f, .1f, .02f, .86f));

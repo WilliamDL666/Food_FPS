@@ -19,7 +19,27 @@ namespace NeonSiege
         IEnumerator Start()
         {
             yield return null; yield return null;
-            if (mode == "tests") yield return Tests();
+            if (mode == "tests" && System.Environment.CommandLine.Contains("-neonBridgeOnly"))
+            {
+                ForceLive();
+                yield return V31Tests.BridgeExit(Check);
+                Application.Quit(failed == 0 ? 0 : 1);
+            }
+            else if (mode == "tests" && System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-neonModesOnly") >= 0)
+            {
+                Match.I.ui.StartTutorial();
+                yield return null;
+                yield return Match.I.ui.VerifyModeSwitches(Check);
+                Debug.Log($"NEON_MODES_DONE passed={passed} failed={failed}");
+                Application.Quit(failed == 0 ? 0 : 1);
+            }
+            else if (mode == "tests" && System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-neonTwinsOnly") >= 0)
+            {
+                yield return TwinTests.CheckWard(Check,Place);
+                Debug.Log($"NEON_TWINS_DONE passed={passed} failed={failed}");
+                Application.Quit(failed==0?0:1);
+            }
+            else if (mode == "tests") yield return Tests();
             else if (mode == "match") yield return MatchRun();
             else if (mode == "shots") { gameObject.AddComponent<HudCaptureBegin>(); gameObject.AddComponent<HudCaptureEnd>(); yield return Shots(); }
             else if (mode == "range") yield return RangeRun();
@@ -81,7 +101,7 @@ namespace NeonSiege
             report.AppendLine("| 编号 | 测试情境 | 结果 | 实测数据 |");
             report.AppendLine("| --- | --- | --- | --- |");
 
-            Check("P0", "地图、NavMesh、6 名角色、中文字体、写实模型资源", m.fighters.Count == 6 && m.arena.navReady && m.ui.HasChineseFont
+            Check("P0", "地图、NavMesh、5v5 双队十人、中文字体、写实模型资源", m.fighters.Count == 10 && m.arena.navReady && m.ui.HasChineseFont
                 && Resources.Load<GameObject>("Models/PH/modular_urban_apartments_facade/modular_urban_apartments_facade") != null
                 && Resources.Load<RuntimeAnimatorController>("Anim/Fighter") != null,
                 "fighters=" + m.fighters.Count + " navmesh=" + m.arena.navReady + " font=" + m.ui.HasChineseFont + " 互动物件=" + Interactable.All.Count);
@@ -388,7 +408,7 @@ namespace NeonSiege
                         foreach (var t in f.GetComponentsInChildren<Transform>(true)) { if (t.name.StartsWith("Shoe.")) { beans++; break; } }
                         foreach (var t in f.GetComponentsInChildren<Transform>(true)) { if (t.name == "美食帽子") { hats++; break; } }
                     }
-                    Check("M14", "蛋糕爆破文案（点蜡烛 / 吹蜡烛 / 小费），6 个角色都是糖豆人式豆子并戴着美食帽子", words && beans == m.fighters.Count && hats == m.fighters.Count,
+                    Check("M14", "蛋糕爆破文案（点蜡烛 / 吹蜡烛 / 小费），场上角色都是糖豆人式豆子并戴着美食帽子", words && beans == m.fighters.Count && hats == m.fighters.Count,
                         "文案=" + words + "，豆子角色 " + beans + "/" + m.fighters.Count + "，美食帽子 " + hats + "/" + m.fighters.Count);
                 }
                 if (ToonAssets.Available)
@@ -456,13 +476,13 @@ namespace NeonSiege
                     bool v18opened = v18crate == null && v18opener.Food.Transformed; v18opener.Food.EndForm(false); v18opener.Food.crispy = false;
                     Fighter v18raven = null; foreach (var f in m.fighters) if (f.role == Role.Raven) v18raven = f;
                     bool v18ultOk = false;
-                    if (v18raven != null) { v18raven.Food.ult = 1f; v18ultOk = v18raven.Food.TryUlt(); foreach (var e in m.fighters) if (e.team != v18raven.team && e.alive && !e.Revealed) v18ultOk = false; }
+                    if (v18raven != null) { v18raven.Food.ult = 1f; v18ultOk = v18raven.Food.TryUlt(); var tape=Signature.Last(Role.Raven);v18ultOk &= tape && tape.parts>0 && tape.owner==v18raven; }
                     var v18rider = Other(def, 2); Place(v18rider, new Vector3(8 + 1.5f, .3f, -2.5f), 0);
                     for (float w = 0; w < .3f; w += Time.deltaTime) yield return null;
                     Vector3 v18r0 = v18rider.transform.position;
                     for (float w = 0; w < 1.2f; w += Time.deltaTime) yield return null;
                     bool v18spun = Vector3.Distance(v18rider.transform.position, v18r0) > .3f;
-                    Check("M17", "厨房设施：奶茶机补弹药和手雷、烤箱金黄酥脆、冰柜冰护甲；外卖箱空投落地后能开出变身；夜鸦大招全图显示敌人；传菜转盘会带着人转",
+                    Check("M17", "厨房设施：奶茶机补弹药和手雷、烤箱金黄酥脆、冰柜冰护甲；外卖箱空投落地后能开出变身；夜鸦大招生成心跳标记；传菜转盘会带着人转",
                         v18refill && v18crispy && v18iceArmor && v18opened && (v18raven == null || v18ultOk) && v18spun,
                         "奶茶机=" + v18refill + " 烤箱=" + v18crispy + " 冰柜=" + v18iceArmor + "，外卖=" + v18opened + "，大招=" + (v18raven == null ? "（本局没有夜鸦）" : v18ultOk.ToString()) + "，转盘=" + v18spun);
                     foreach (var e in m.fighters) { e.revealedUntil = 0; e.Food.EndForm(false); e.Food.ingredients.Clear(); }
@@ -542,6 +562,10 @@ namespace NeonSiege
                 yield return V27Tests.Run(Check);                    // V27：平衡 —— FS-12 / 电脑躲炸弹 / 炸弹警告（M129 起，V27Tests.cs）
                 yield return V28Tests.Run(Check);
                 V29Tests.Check(Check);
+                MarketTests.Run(Check);
+                CandyTests.Run(Check);
+                yield return TreatTests.Run(Check);
+                yield return ParadeTests.Run(Check);
                 yield return V30Tests.Run(Check);
                 yield return V31Tests.Run(Check);                    // V31–V33：音乐 / 室内桥 / 楼面（M142–M144，V31Tests.cs）
                 if (ToonAssets.Available) yield return V23PolishTests();   // V23 打磨：大招远景 / 可乐喷泉 / 食材光柱 / 左手道具 / 大地图（M77）
@@ -721,7 +745,11 @@ namespace NeonSiege
             Place(c2, m.bombPos + Vector3.up * .05f, 0);
             yield return null; yield return null;
             Check("B07", "携带者阵亡炸弹掉落，攻方队友可拾取", dropped && m.BombCarrier == c2 && m.bomb == BombState.Carried, "掉落=" + dropped + "，拾取者=" + (m.BombCarrier != null ? m.BombCarrier.Hero.name : "无"));
-            yield return V31Tests.RunTutorial(Check);                 // V34：新手训练营（M145）—— 会冻结 / 挪走电脑，所以放在所有测试最后
+            yield return HarbourTests.Run(Check,Place);
+            yield return CrossroadsTests.Run(Check,Place);
+            yield return V31Tests.RunTutorial(Check);
+            yield return m.ui.VerifyModeSwitches(Check);
+            yield return TwinTests.CheckWard(Check,Place);
 
             report.AppendLine();
             report.AppendLine("合计：" + passed + " 项通过，" + failed + " 项未通过。");
@@ -803,9 +831,9 @@ namespace NeonSiege
             bool snackOk = true, stationOk = true; string snackL = "", stationL = "";
             if (v21snack != null)
             {
-                p.hp = 100; snackL = FoodGuide.SnackLabel(v21snack, p, out bool sOk1); len(snackL);
+                p.pocket=MarketKit.Cloud; p.hp = 100; snackL = FoodGuide.SnackLabel(v21snack, p, out bool sOk1); len(snackL);
                 p.hp = 50; string s2 = FoodGuide.SnackLabel(v21snack, p, out bool sOk2); len(s2); p.hp = 100;
-                snackOk = !sOk1 && snackL.Contains("满血") && sOk2 && s2.Contains("+25");
+                snackOk = !sOk1 && snackL.Contains("满血") && sOk2 && s2.Contains("+25");p.pocket=0;
             }
             if (v21oven != null)
             {
@@ -1075,17 +1103,32 @@ namespace NeonSiege
         }
 
         // Capture exactly what is on screen (same render path as the game) at the end of the frame.
-        static IEnumerator Grab(string file)
+        internal static IEnumerator Grab(string file)
         {
             if (Camera.main != null) Camera.main.targetTexture = null;
             yield return null;
             yield return new WaitForEndOfFrame();
             var tex = ScreenCapture.CaptureScreenshotAsTexture();
             // V21：窗口被遮挡 / 锁屏时抓屏会返回空贴图，退回到相机离屏渲染（没有 HUD），不再卡死
-            if (tex == null || tex.width < 16)
+            bool empty = tex == null || tex.width < 16;
+            if (!empty)
+            {
+                empty = true;
+                for (int i = 1; i <= 7; i++)
+                    if (tex.GetPixel(tex.width*i/8,tex.height/2).grayscale > .002f) { empty = false; break; }
+            }
+            if (empty)
             {
                 Debug.LogWarning("NEON_SHOT_FALLBACK " + file);
-                if (Camera.main != null) { if (HudCaptureBegin.Allow) yield return RenderWithHud(Camera.main, file); else Render(Camera.main, file); }
+                if (tex != null) Object.Destroy(tex);
+                Camera view = Camera.main;
+                foreach (var c in Camera.allCameras)
+                    if (c.enabled && c.targetTexture == null && (view == null || view.depth < c.depth)) view = c;
+                if (view != null)
+                {
+                    if (HudCaptureBegin.Allow || ToonAssets.Available) yield return RenderWithHud(view, file);
+                    else Render(view, file);
+                }
                 yield break;
             }
             System.IO.File.WriteAllBytes(file, tex.EncodeToPNG());
@@ -1114,6 +1157,50 @@ namespace NeonSiege
             var cam = Camera.main;
             ForceLive();
             var p = m.player;
+            if (ToonAssets.Available)
+            {
+                float deadline = Time.realtimeSinceStartup + 40;
+                while ((!TwinWard.Active && (!MapBase.Built || MapBase.Building)) || !Portraits.Ready)
+                {
+                    if (Time.realtimeSinceStartup > deadline)
+                    {
+                        Debug.LogError("NEON_SHOTS_TIMEOUT 地图或肖像未就绪");
+                        Application.Quit(1);
+                        yield break;
+                    }
+                    yield return null;
+                }
+            }
+            if (System.Environment.CommandLine.Contains("-neonTwinShots"))
+            {
+                yield return TwinTests.Shots(dir,Grab,Place);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
+            if (System.Environment.CommandLine.Contains("-neonMarketShots"))
+            {
+                yield return CrossroadsTests.Shots(dir,Grab,Place);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
+            if (System.Environment.CommandLine.Contains("-neonHarbourShots"))
+            {
+                yield return HarbourTests.Shots(dir,Grab,Place);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
+            if (System.Environment.CommandLine.Contains("-neonParadeShots"))
+            {
+                yield return ParadeTests.Shots(dir,Grab,Place);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
+            if (System.Environment.CommandLine.Contains("-neonTreatShots"))
+            {
+                yield return TreatTests.Shots(dir,Grab,Place);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
+            if (System.Environment.CommandLine.Contains("-neonSugarShots"))
+            {
+                yield return CandyTests.Shots(dir,Grab,Place);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
             if (System.Environment.CommandLine.Contains("-neonLinkShots"))   // V23 d：只拍联动截图（节省时间）
             {
                 yield return new WaitForSeconds(1f);
@@ -1373,12 +1460,19 @@ namespace NeonSiege
                 potOk &= top && hz != null && hz.enabled;
                 potInfo += "碰撞顶 " + (col != null ? col.bounds.max.y.ToString("0.00") : "无") + " m、半径 " + (col != null ? col.bounds.extents.x.ToString("0.00") : "-") + "，烫伤区=" + (hz != null) + "，锅顶在导航上=" + nav + "；";
             }
-            // 甜品摊：没有换外观，碰撞 / 渲染都原样
+            // V36：旧渲染器只隐藏，碰撞继续使用原件，外部软胶摊车必须同位且可见。
             Transform stall = m.arena.transform.Find("夜市摊位 甜品屋"); int stallCols = 0, stallHidden = 0;
             if (stall != null) { foreach (var cc in stall.GetComponentsInChildren<Collider>()) if (cc.enabled) stallCols++; foreach (var r in stall.GetComponentsInChildren<Renderer>(true)) if (!r.enabled) stallHidden++; }
-            bool stallOk = stall != null && stallCols >= 2 && stallHidden == 0;
+            bool replaced=false;
+            if(ToyStreet.Root && stall)
+                foreach(Transform t in ToyStreet.Root)
+                    if(t.name=="CakeStand" && Vector3.Distance(t.position,stall.position)<.001f &&
+                        Quaternion.Angle(t.rotation,stall.rotation)<.1f && t.GetComponentInChildren<MeshRenderer>() is MeshRenderer model &&
+                        model.enabled && t.gameObject.activeInHierarchy && !t.GetComponentInChildren<Collider>())
+                        replaced=true;
+            bool stallOk = stall && stallCols==2 && replaced && stallHidden>0 && stallHidden==stall.GetComponentsInChildren<Renderer>(true).Length;
             int inter = 0, interInProps = 0; foreach (var it in Interactable.All) if (it != null) { inter++; if (root != null && it.transform.IsChildOf(root.transform)) interInProps++; }
-            Check("M29", "场景道具：5 种小道具都加载并摆出 15–30 件（无碰撞、贴地 ≤ 3 cm、在 Arena 外不影响烘焙匹配）；巧克力方块 / 火锅只换外观（碰撞、翻越连接、烫伤区原样）；甜品摊未换、碰撞原样",
+            Check("M29", "场景道具：5 种小道具都加载并摆出 15–30 件（无碰撞、贴地 ≤ 3 cm、在 Arena 外不影响烘焙匹配）；巧克力方块 / 火锅只换外观（碰撞、翻越连接、烫伤区原样）；甜品摊软胶外观同位可见、原碰撞保留",
                 loaded == 5 && bigLoaded && total >= 15 && total <= 30 && kinds == 5 && propCols == 0 && FoodScenery.MaxGap <= .03f && outside && giOk && chocoOk && chocoLinks >= FoodScenery.ChocoSwapped && potOk && stallOk && interInProps == 0,
                 "小道具加载 " + loaded + "/5、摆放 " + total + " 件（" + kinds + " 种，跳过 " + FoodScenery.Skipped.Count + "）、碰撞体 " + propCols + "、最大贴地误差 " + FoodScenery.MaxGap.ToString("0.000") + " m、在 Arena 外=" + outside + "、烘焙匹配=" + giOk
                 + "；巧克力 " + FoodScenery.ChocoSwapped + "/" + FoodScenery.ChocoFound + "（翻越连接 " + chocoLinks + " 条）=" + chocoOk + "；火锅 " + FoodScenery.HotpotSwapped + "/" + FoodScenery.HotpotFound + "（" + potInfo + "）=" + potOk
@@ -1805,7 +1899,7 @@ namespace NeonSiege
                 "对应表=" + tableOk + (tbl != "" ? "（" + tbl + "）" : "") + "，字数=" + lenOk + "，H 页=" + helpOk + "，夜鸦气泡=" + (potLabelRaven ?? "无") + "，夜鸦瞄锅变金=" + aimRaven + "，猎隼气泡=" + (potLabelFalcon ?? "无") + "，猎隼瞄锅变金=" + aimFalcon + "，提示卡=" + tipOk);
 
             // ---------------- M53：团队标记（这里 → 最近的 AI 队友走过去；看着火锅按中键 = 这儿能联动；看着敌人 = 敌人；都记进遥测）
-            int pings0 = Pings.Total; bool here53 = false, moved = false, looked = false, link53 = false, enemy53 = false; string linkLine = "-"; float d53 = -1;
+            int pings0 = Pings.PlayerTotal; bool here53 = false, moved = false, looked = false, link53 = false, enemy53 = false; string linkLine = "-"; float d53 = -1;
             {
                 var mate = Npc(p.team, 0); var mate2 = Npc(p.team, 1);
                 if (mate != null && mate2 != null)
@@ -1836,8 +1930,8 @@ namespace NeonSiege
                 }
             }
             Check("M53", "团队标记：中键\"这里\" → 最近的 AI 队友走过去、其他队友看过去；看着火锅 = \"这儿能联动\"；看着敌人 = \"敌人\"；每次都记进遥测 pings",
-                here53 && moved && looked && link53 && enemy53 && Pings.Total == pings0 + 3,
-                "这里：响应者是最近的队友=" + here53 + "，走到 " + d53.ToString("0.0") + " m 内=" + moved + "，另一个队友看过去=" + looked + "；联动标记=" + link53 + "（" + linkLine + "）；敌人标记=" + enemy53 + "；pings +" + (Pings.Total - pings0));
+                here53 && moved && looked && link53 && enemy53 && Pings.PlayerTotal == pings0 + 3,
+                "这里：响应者是最近的队友=" + here53 + "，走到 " + d53.ToString("0.0") + " m 内=" + moved + "，另一个队友看过去=" + looked + "；联动标记=" + link53 + "（" + linkLine + "）；敌人标记=" + enemy53 + "；pings +" + (Pings.PlayerTotal - pings0));
 
             // ---------------- M54：敌方大招预警（横幅 + 全图专属音 + 状态条 + 蜡烛轰炸落点圈；生效时间不变；队友放大招不预警）
             if (!ToonAssets.Available) Check("M54", "敌方大招预警", true, "写实模式没有大招，跳过");
@@ -1849,20 +1943,20 @@ namespace NeonSiege
                 Place(foeE, new Vector3(-30, .05f, 4), -90); yield return null;
                 Vector3 dir = p.transform.position - foeE.Eye; foeE.yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg; foeE.pitch = -Mathf.Atan2(dir.y, new Vector2(dir.x, dir.z).magnitude) * Mathf.Rad2Deg;
                 int warned0 = UltWarn.Warned; foeE.Food.ult = 1f; bool fired = foeE.Food.TryUlt();
-                CandleBarrage barrage = Object.FindObjectOfType<CandleBarrage>();
+                var barrage=Signature.Last(Role.Ember);
                 string bannerText = m.ui.BannerText; bool banner = bannerText.Contains(FoodState.UltName(Role.Ember)) && bannerText.Contains("敌方大招");
-                bool sound = UltWarn.LastSound == "food_confetti", ring = CandleRing.Live.Count > 0 && CandleRing.Covers(p.transform.position);
-                bool status = false; foreach (var su in UltWarn.Statuses) if (su.text.Contains("蜡烛") && (su.live == null || su.live())) status = true;
-                yield return new WaitForSeconds(.2f); bool notYet = barrage != null && barrage.Dropped == 0;
-                yield return new WaitForSeconds(.25f); bool dropped = barrage == null || barrage.Dropped >= 1;
+                bool sound = UltWarn.LastSound == "food_confetti", ring = barrage && barrage.Covers(p.transform.position);
+                bool status = false; foreach (var su in UltWarn.Statuses) if (su.text.Contains("三拍生日会") && (su.live == null || su.live())) status = true;
+                yield return new WaitForSeconds(.2f); bool notYet = barrage != null && barrage.beats == 0;
+                yield return new WaitForSeconds(.58f); bool dropped = barrage && barrage.beats >= 1;
                 yield return new WaitForSeconds(2.4f);
                 foeE.ChangeRole(Role.Raven); foeE.Food.ult = 1f; int st0 = UltWarn.Statuses.Count; foeE.Food.TryUlt();
-                bool ravenStatus = false; foreach (var su in UltWarn.Statuses) if (su.text.Contains("回转寿司")) ravenStatus = true;
+                bool ravenStatus = false; foreach (var su in UltWarn.Statuses) if (su.text.Contains("芥末心跳")) ravenStatus = true;
                 var mateU = Npc(p.team, 0); Hush(mateU); int warned1 = UltWarn.Warned; mateU.Food.ult = 1f; mateU.Food.TryUlt();
                 bool mateQuiet = UltWarn.Warned == warned1;
-                Check("M54", "敌方大招预警：敌方焚芯放「生日蜡烛轰炸」→ 横幅 + 专属音 + \"快离开红圈\"状态条 + 8 m 落点圈；第一根蜡烛仍在 0.3 s 后落下（时间不变）；敌方夜鸦大招弹\"被扫到\"状态条；队友放大招不预警",
+                Check("M54", "敌方大招预警、专属音、三拍范围、先亮后跳、夜鸦心跳提示，友方不预警",
                     fired && banner && sound && ring && status && notYet && dropped && ravenStatus && mateQuiet && UltWarn.Warned == warned0 + 2,
-                    "放出=" + fired + "，横幅=" + banner + "（" + bannerText + "），专属音=" + sound + "，落点圈罩住你=" + ring + "，状态条=" + status + "，0.2 s 未落=" + notYet + "，0.45 s 已落=" + dropped + "，夜鸦状态条=" + ravenStatus + "，队友不预警=" + mateQuiet);
+                    $"施放 {fired}，横幅 {banner}，音效 {sound}，身处蛋糕格 {ring}，状态 {status}，第一拍前后 {notYet}/{dropped}，心跳警示 {ravenStatus}，队友安静 {mateQuiet}");
                 m.ui.ClearBanner(); UltWarn.Clear();
             }
 
@@ -2323,6 +2417,7 @@ namespace NeonSiege
         static void V23Cleanup()
         {
             ClearFire(); Skills.ClearRound(); SteamCloud.ClearTimed();
+            Signature.Clear();
             foreach (var rw in Object.FindObjectsOfType<RiceWall>()) Object.Destroy(rw.gameObject);
             foreach (var jd in Object.FindObjectsOfType<JellyDome>()) Object.Destroy(jd.gameObject);
             foreach (var cb in Object.FindObjectsOfType<CandleBarrage>()) Object.Destroy(cb.gameObject);
@@ -2478,33 +2573,37 @@ namespace NeonSiege
             int casts0 = UltFx.Casts, ends0 = UltFx.Ends; string ultLog = ""; bool rulesOk = true;
             foreach (var r in V23Roles)
             {
-                um.ChangeRole(r); Place(um, c, 90); um.pitch = 10f; yield return null;
+                um.ChangeRole(r); Place(um, r==Role.Rivet?new Vector3(11.09f,.06f,45.15f):c, r==Role.Rivet?0:90); um.pitch = 10f; yield return null;
                 um.Food.ult = 1f; bool fired = um.Food.TryUlt(); bool ok = fired;
-                switch (r)
+                var cast=Signature.Last(r);
+                ok &= cast && cast.owner==um && cast.parts>0;
+                if(ok)switch(r)
                 {
-                    case Role.Rivet: { int walls = 0; foreach (var rw in Object.FindObjectsOfType<RiceWall>()) { var bx = rw.GetComponent<BoxCollider>(); if (bx != null && Mathf.Abs(bx.center.y - .7f) < .01f) walls++; } ok &= walls == 3; ultLog += "饭团墙 " + walls + " 面（碰撞第 1 帧就位）；"; break; }
-                    case Role.Ironwall: ok &= Object.FindObjectOfType<JellyDome>() != null; ultLog += "果冻罩=" + ok + "；"; break;
-                    case Role.Raven: ok &= foe.revealedUntil >= Time.time + 4.9f; ultLog += "全图显示 5 s=" + ok + "；"; break;
-                    case Role.Ember: { var cb = Object.FindObjectOfType<CandleBarrage>(); ok &= cb != null && cb.Dropped == 0; ultLog += "蜡烛 0 帧未落=" + ok + "；"; break; }
-                    case Role.Phantom: ok &= UltFx.FrostStorm.Live.Count > 0 && Mathf.Approximately(UltFx.FrostStorm.Life, 6f) && Mathf.Approximately(UltFx.FrostStorm.Radius, 11f); ultLog += "糖霜风暴 11 m / 6 s=" + ok + "；"; break;
-                    default: ultLog += "汉堡冲撞=" + ok + "；"; break;
+                    case Role.Rivet: ok=cast.tactic&&(cast.tactic.Pending||cast.tactic.affected>0); break;
+                    case Role.Ironwall:ok=um.Foam==55;break;
+                    case Role.Raven:ok=cast.tactic&&cast.beats==0&&cast.life>4f;break;
+                    case Role.Ember:ok=cast.beats==0&&cast.tactic&&cast.Covers(cast.target);break;
+                    case Role.Phantom:ok=cast.tactic&&cast.beats==0&&cast.life>1;break;
+                    default:ok=um.rushUntil>Time.time&&um.stamina==Tune.StaminaMax;break;
                 }
+                ultLog+=Signature.Names[(int)r]+"="+ok+" ";
                 if (!ok) rulesOk = false;
                 yield return new WaitForSeconds(.35f);
             }
-            bool castOk = UltFx.Casts == casts0 + 6;
-            yield return new WaitForSeconds(2.2f);   // 汉堡 0.9 s、蜡烛 6 × 0.33 s 结束
+            int actualCasts=UltFx.Casts-casts0;
+            bool castOk = actualCasts==6;
+            yield return new WaitForSeconds(3.2f);  // 静音派对与生日会的自然结束
             bool endOk = UltFx.Ends >= ends0 + 2;
             V23Cleanup();
             float ss0 = Tune.ShakeScale;
-            p.ChangeRole(Role.Rivet); p.Respawn(c, 90); p.scripted = true; Hush(p); yield return null;
+            p.ChangeRole(Role.Rivet); p.Respawn(new Vector3(11.09f,.06f,45.15f),0); p.scripted = true; Hush(p); yield return null;
             Tune.ShakeScale = 0f; p.Food.ult = 1f; p.Food.TryUlt(); yield return null; float pulse0 = p.UltFovPulse;
             yield return new WaitForSeconds(.8f); V23Cleanup();
             Tune.ShakeScale = 1f; p.Food.ult = 1f; p.Food.TryUlt(); yield return null; float pulse1 = p.UltFovPulse;
             Tune.ShakeScale = ss0;
-            Check("M59", "大招美食表现：6 个大招施放都有专属特效 / 音效 / 播报，汉堡与蜡烛轰炸有\"结束\"表现；饭团墙碰撞第 1 帧就位、蜡烛 0 帧未落、全图显示仍 5 s、糖霜风暴 11 m / 6 s（规则不变）；镜头震动幅度 = 0 时没有视野脉冲",
+            Check("M59", "六人团队大招、心跳延迟显形、自然结束、震动设置与视野反馈",
                 castOk && rulesOk && endOk && pulse0 < .01f && pulse1 > .5f,
-                ultLog + "施放表现 " + (UltFx.Casts - casts0) + "/6，结束 " + (UltFx.Ends - ends0) + " 次，视野脉冲：幅度 0 → " + pulse0.ToString("0.00") + "°，幅度 1 → " + pulse1.ToString("0.00") + "°");
+                ultLog + "施放表现 " + actualCasts + "/6，结束 " + (UltFx.Ends - ends0) + " 次，视野脉冲：幅度 0 → " + pulse0.ToString("0.00") + "°，幅度 1 → " + pulse1.ToString("0.00") + "°");
             V23Cleanup();
 
             // ---------------- M60：新音效 / 图标资源都在（程序合成 / 程序绘制，不引用 FPSRaw）

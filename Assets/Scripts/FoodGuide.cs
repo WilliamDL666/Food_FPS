@@ -50,6 +50,7 @@ namespace NeonSiege
         public static string SnackLabel(Snack s, Fighter p, out bool usable)
         {
             usable = p == null || s.Usable(p);
+            if(usable&&p&&Crossroads.Five&&p.pocket==0)return p.hp>=Config.MaxHp?"G 带走奶雾罐":"G 奶雾罐 · +"+(p.role==Role.Falcon?50:25)+" 生命";
             if (p != null && p.alive && p.hp >= Config.MaxHp) { usable = false; return "满血吃不下"; }
             float heal = Snack.Heal * (p != null && p.role == Role.Falcon ? 2f : 1f);
             return "G 吃掉 · +" + heal + " 生命" + (Match.Mode == GameMode.Grow ? " +1 级" : "");
@@ -75,6 +76,7 @@ namespace NeonSiege
                     }
                 }
             }
+            if(p&&Crossroads.Five&&p.pocket==0)return "G "+StationName(k.kind)+" · 送"+MarketKit.Names[MarketKit.Kind(k.kind)];
             return k.kind == KitchenStation.Kind.HotpotHeal ? "G 涮火锅回血" : k.kind == KitchenStation.Kind.MilkTea ? "G 喝加料奶茶" : k.kind == KitchenStation.Kind.Oven ? "G 烤枪 · 伤害 +15%" : "G 拿冰护甲";
         }
 
@@ -88,18 +90,7 @@ namespace NeonSiege
         }
 
         // ---- 大招 / 被动
-        public static string UltEffect(Role r)
-        {
-            switch (r)
-            {
-                case Role.Falcon: return "向前冲撞 17 米，撞飞敌人（45 伤害）";
-                case Role.Rivet: return "面前立起 3 块矮饭团墙（能翻越），15 秒";
-                case Role.Ironwall: return "8 秒果冻罩：罩里的队友持续回血";
-                case Role.Raven: return "全图敌人透视 5 秒";
-                case Role.Ember: return "落点连续砸下 6 根生日蜡烛";
-                default: return "落点 11 米内敌人 6 秒看不清、变慢、小地图失效";
-            }
-        }
+        public static string UltEffect(Role r) => Signature.Guide[(int)r];
         public const string UltCharge = "打出 520 伤害充满，另外每秒自然 +0.4%";
 
         // ---- ⑤ 开局横幅：按模式写（修掉非爆破模式也写"进攻 / 防守"）
@@ -111,6 +102,12 @@ namespace NeonSiege
                 case GameMode.Cook: title = "抢食大作战"; sub = "把食材送回自己队的大锅 · 先到 " + Match.CookTarget + " 分获胜"; return;
                 case GameMode.Grow: title = "吃货变大"; sub = "吃零食变大 · 时间到时最大的人获胜"; return;
                 case GameMode.Range: title = "靶场"; sub = "随便打 · F1 调参"; return;
+            }
+            if(TwinWard.Active && mode==GameMode.Bomb)
+            {
+                title=att?"送达蛋糕":"守护夜市";
+                sub=att?(carrier?"你带着任务蛋糕 · 按 M 选集合点":"跟随本队分工 · 按 M 查看路线"):"两侧与中庭协作 · 按 M 查看分工";
+                return;
             }
             title = att ? "进攻" : "防守";
             sub = att ? (carrier ? "你携带着棱能炸弹 · 前往 A 或 B 点安装" : "掩护队友在 A 或 B 点安装棱能炸弹") : "阻止安装 · 若已安装，在引爆前拆除";
@@ -166,10 +163,11 @@ namespace NeonSiege
         {
             var m = Match.I; if (m == null || !ToonAssets.Available) return;
             var p = m.player;
-            if (current != null && Time.time - shownAt >= TipDuration) { current = null; hiddenAt = Time.time; }
+            if (current != null && (Time.time - shownAt >= TipDuration || current=="steam_inside"&&p&&!SteamArea.BlindAt(p.Eye))) { current = null; hiddenAt = Time.time; }
             if (p == null) return;
             if (!GameSettings.Tips) { queue.Clear(); current = null; return; }
             AutoTriggers(m, p);
+            if(queue.Count>0&&!SteamArea.BlindAt(p.Eye))queue.Remove("steam_inside");
             if (current == null && queue.Count > 0 && shown < MaxPerMatch && Time.time - hiddenAt >= TipGap && Quiet(p))
             {
                 current = queue[0]; queue.RemoveAt(0); shownAt = Time.time; shown++;
@@ -245,8 +243,10 @@ namespace NeonSiege
                 case "enemy_marsh": return "雾里会变慢、散布变大、小地图被糊住。走出迷雾或等它散掉";
                 case "link_self": return p == null ? null : Links.TipBody(p.role);
                 case "enemy_pot": return "对面夜鸦把芥末签射进了锅：呛雾里一直透墙可见、还会变慢。离开锅 " + Config.MustardPotRadius.ToString("0") + " 米，或用棉花糖迷雾 / 冰淇淋破掉";
-                case "steam_area": return "外面看不进去，里面只看得清 " + Config.SteamInsideSight.ToString("0.#") + " 米，" + Config.SteamAreaLife.ToString("0") + " 秒后散。反制：往雾里扔手雷 / 纸杯（爆炸照样炸到）、走到雾中间的阀门按住 G 关掉。地图上白色那片就是";
-                case "steam_inside": return "只看得清 " + Config.SteamInsideSight.ToString("0.#") + " 米，靠听脚步。阀门 / 旋钮在雾中间，按住 G " + Config.SteamCloseHold.ToString("0.#") + " 秒关掉";
+                case "steam_area": if(TwinWard.Active)return "奶雾持续 6.8 秒。本队出生点的队柜有一份冰汽净化，带在身上时按 K 可以驱散附近白雾。";
+                    if(Crossroads.Five)return "白雾会遮住双方视线，在冰柜或两翼补给点取冰汽，按 K 驱散附近的白雾。";return "外面看不进去，里面只看得清 " + Config.SteamInsideSight.ToString("0.#") + " 米，" + Config.SteamAreaLife.ToString("0") + " 秒后散。反制：往雾里扔手雷 / 纸杯（爆炸照样炸到）、走到雾中间的阀门按住 G 关掉。地图上白色那片就是";
+                case "steam_inside": if(TwinWard.Active)return "奶雾对双方都有效。带了冰汽净化时按 K 使用，附近 3.5 秒内不会重新起雾。";
+                    if(Crossroads.Five)return "雾里只能看清 "+Config.SteamInsideSight.ToString("0.#")+" 米。有冰汽就按 K，也可按住 G 关闭附近阀门。";return "只看得清 " + Config.SteamInsideSight.ToString("0.#") + " 米，靠听脚步。阀门 / 旋钮在雾中间，按住 G " + Config.SteamCloseHold.ToString("0.#") + " 秒关掉";
                 case "enemy_jelly": return "穿过了对面的果冻门帘：" + Config.JellyStickTime.ToString("0.#") + " 秒内对面隔墙看得到你，过去了马上换位";
                 case "link_side": return p == null ? null : Links.SideTip(p.role);
             }
@@ -255,16 +255,16 @@ namespace NeonSiege
 
         void OnGUI()
         {
-            var m = Match.I; if (m == null || current == null || !ToonAssets.Available) return;
+            var m = Match.I; if (m == null || current == null || !ToonAssets.Available || Tutorial.Active || m.phase == Phase.MatchEnd || m.phase == Phase.RoundEnd || (m.ui != null && (m.ui.HudOverlayOpen || m.ui.preview != 0))) return;
             if (m.ui != null && !m.ui.Started && !m.autoplay && !m.testMode) return;
-            if (font == null) font = Resources.Load<Font>("NotoSansSC");
+            if (font == null) font = Candy.BodyFont;
             if (head == null)
             {
                 head = new GUIStyle(GUI.skin.label) { font = font, fontSize = 18, fontStyle = FontStyle.Bold, normal = { textColor = new Color(1f, .85f, .5f) } };
                 body = new GUIStyle(GUI.skin.label) { font = font, fontSize = 14, wordWrap = true, normal = { textColor = Color.white } };
             }
             GUI.depth = -6;
-            float s = Mathf.Clamp(Screen.height / 1080f, .7f, 1.6f); GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1));
+            float s = Candy.Scale(Screen.width,Screen.height); GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1));
             float W = Screen.width / s, H = Screen.height / s;
             float age = Time.time - shownAt, a = Mathf.Clamp01(age / .25f) * Mathf.Clamp01((TipDuration - age) / .4f);
             float slide = (1 - Mathf.Clamp01(age / .25f)) * 40f;

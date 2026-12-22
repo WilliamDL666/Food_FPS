@@ -66,7 +66,7 @@ namespace NeonSiege
                 if (rh.collider is CharacterController) continue;
                 if (NavMesh.SamplePosition(rh.point, out NavMeshHit nh2, 1.5f, NavMesh.AllAreas)) continue;
                 if (NavMesh.SamplePosition(new Vector3(x, .2f, z), out NavMeshHit nh3, .6f, NavMesh.AllAreas)) continue;   // 雨棚 / 外摆棚 / 连廊下面能走：底图故意画成地面（看得到下面）
-                bN++; if (MapBase.IsBuildingColor(MapBase.ClassAt(rh.point))) bOk++;
+                bN++; if (MapBase.IsBuildingColor(MapBase.ClassAt(rh.point))) bOk++; else Debug.Log($"HARBOUR_MAP {rh.collider.name} {rh.point} {MapBase.ClassAt(rh.point)}");
             }
             float gr = gN > 0 ? gOk / (float)gN : 0, br = bN > 0 ? bOk / (float)bN : 0;
             Check("M70", "俯视底图：运行时按真实几何生成（离地 " + MapBase.CutHeight + " m 以上切掉），宽 ≥ 1024；NavMesh 可走点 ≥ 95% 落在地面色，建筑点 ≥ 95% 落在建筑色",

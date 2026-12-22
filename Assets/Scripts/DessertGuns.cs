@@ -123,6 +123,11 @@ namespace NeonSiege
                 anim = pivot.gameObject.AddComponent<FoodGunAnim>();
                 anim.tea = FindDeep(g.transform, "TeaLevel"); anim.spin = FindDeep(g.transform, "Spin");
                 if (FindDeep(g.transform, "Haw0") != null) { anim.haws = new Transform[5]; for (int i = 0; i < 5; i++) anim.haws[i] = FindDeep(g.transform, "Haw" + i); }
+                string moving = w.id == "AR-9" ? "Hop" : w.id == "FS-12" ? "Lid" : w.id == "P-9" ? "Slide" : null;
+                if (!ToyStreet.DressToy(g.transform,GlbName(w.id),firstPerson))
+                    BerryMarket.Decorate(FindDeep(g.transform, "AnimRoot") ?? g.transform, GlbName(w.id),
+                    moving == null ? null : FindDeep(g.transform, moving), firstPerson);
+                if(w.id=="LMG-2")anim.drum=g.GetComponentInChildren<ParadeDrum>();
                 var b = new Bounds(); bool any = false;
                 foreach (var r in g.GetComponentsInChildren<Renderer>())
                 {
@@ -132,7 +137,7 @@ namespace NeonSiege
                 if (any) top = Mathf.Clamp(b.max.y * .8f, .04f, .12f);
                 if (firstPerson)   // 第一人称：枪托贴着镜头会挡住视野，隐藏握把后方的部件
                     foreach (var r in g.GetComponentsInChildren<Renderer>())
-                        if (t.InverseTransformPoint(r.bounds.center).z < -.07f) r.enabled = false;
+                        if (r.enabled && !r.name.StartsWith("Charm_") && !r.name.StartsWith("Top_") && t.InverseTransformPoint(r.bounds.center).z < -.07f) r.enabled = false;
             }
             else switch (w.id)
             {
@@ -193,6 +198,25 @@ namespace NeonSiege
             Snap(FindDeep(a.transform, "Arm_R"), FindDeep(a.transform, "Palm_R"), pivot, rT);
             var armL = FindDeep(a.transform, "Arm_L");
             Snap(armL, FindDeep(a.transform, "Palm_L"), pivot, lT);
+            if(ToonAssets.Available)
+            {
+                // 用原来的手掌定位点承接软胶手套，动作数据保持原样。
+                var original=a.GetComponentsInChildren<Renderer>();
+                var pawL=ToyStreet.Add("PawL",pivot,lT);
+                var pawR=ToyStreet.Add("PawR",pivot,rT);
+                var right=FindDeep(a.transform,"Arm_R");
+                if(pawL&&pawR&&armL&&right)
+                {
+                    pawL.SetParent(armL,true);
+                    pawR.SetParent(right,true);
+                    foreach(var r in original)r.enabled=false;
+                }
+                else
+                {
+                    if(pawL)Object.Destroy(pawL.gameObject);
+                    if(pawR)Object.Destroy(pawR.gameObject);
+                }
+            }
             parts.arms = a.transform; parts.armL = armL; parts.palmLTarget = lT;
             if (armL != null) parts.armLRest = pivot.InverseTransformPoint(armL.position);
         }

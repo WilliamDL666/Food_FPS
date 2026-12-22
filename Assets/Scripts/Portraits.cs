@@ -15,6 +15,13 @@ namespace NeonSiege
 
         public static System.Collections.IEnumerator Build()
         {
+            // 切模式会重载场景。缓存有效时不再创建一套相机与纹理。
+            if (Ready && hero.Count == Config.Heroes.Length && gunById.Count == Config.Arsenal.Length &&
+                !hero.ContainsValue(null) && !gunById.ContainsValue(null)) yield break;
+            Ready = false;
+            foreach (var portrait in hero.Values) if (portrait != null) Object.Destroy(portrait);
+            foreach (var picture in gunById.Values) if (picture != null) Object.Destroy(picture);
+            hero.Clear(); gun.Clear(); gunById.Clear();
             var studio = new GameObject("Portrait Studio");
             studio.transform.position = new Vector3(0, -300, 0);
             var camGo = new GameObject("Portrait Camera"); camGo.transform.SetParent(studio.transform, false);
@@ -31,38 +38,51 @@ namespace NeonSiege
                 rim.color = h.tint;
                 bool toon = ToonAssets.Available;
                 bool fps = FPSAssets.Available && !toon;
-                bool isG = !fps && !string.IsNullOrEmpty(h.gltf) && Resources.Load<GameObject>("Models/Chars2/" + h.gltf) != null;
-                var m = toon ? Arena.Model("Toon/Chars/" + ToonAssets.CharFor(h.role)) : fps ? FPSAssets.Spawn("Char/Terraformer_A", new Color(.85f, .88f, .95f), h.tint * 1.4f, h.tint) : isG ? Arena.Model("Chars2/" + h.gltf) : Arena.Model("Characters/" + h.model);
-                if (m == null) continue;
-                Arena.Fit(m, new Vector3(0, toon && ToonAssets.BeanAvailable ? 1.5f : 1.78f, 0));   // 豆子角色戴帽子，留出帽子的高度
-                m.transform.SetParent(studio.transform, false);
-                m.transform.localRotation = Quaternion.Euler(0, 160, 0);
-                var anim = m.GetComponentInChildren<Animator>();
-                ClipPlayer cp = null;
-                if (toon && m != null)
+                Transform chef = toon && ToonAssets.BeanAvailable ? BerryMarket.Model("Chef_" + ToonAssets.HatFor(h.role), studio.transform, Vector3.zero, 14) : null;
+                if (chef != null)
                 {
-                    foreach (var r in m.GetComponentsInChildren<Renderer>(true))
-                        if (ToonAssets.IsGunNode(r.name))
-                        {
-                            r.enabled = false;
-                            if (r.name != ToonAssets.GunFor(h.weapon)) continue;
-                            var dg = DessertGuns.Create(h.weapon, new GunParts(), false); dg.SetParent(r.transform, false); dg.localRotation = Quaternion.Euler(0, 90, 0);
-                            Vector3 ls = r.transform.lossyScale; dg.localScale = new Vector3(1.6f / ls.x, 1.6f / ls.y, 1.6f / ls.z);
-                        }
-                    ToonAssets.Recolor(m, Color.Lerp(h.tint, Color.white, .25f), h.tint);
-                    if (ToonAssets.BeanAvailable) ToonAssets.AddHat(m, h.role);
+                    camGo.transform.localPosition = new Vector3(0, 2.47f, 8.6f);
+                    camGo.transform.LookAt(chef.position + Vector3.up * 2.35f);
+                    cam.fieldOfView = 25;
+                    yield return null;
+                    hero[h.role] = Snap(cam, 384, 480);
+                    Object.Destroy(chef.gameObject);
                 }
-                if (toon && anim != null) { cp = new ClipPlayer(anim, ClipPlayer.Load("Toon/Chars/" + ToonAssets.CharFor(h.role))); cp.Pose("Idle", .4f); }
-                else if (fps && anim != null) { cp = new ClipPlayer(anim, FPSAssets.Clips("Anim3P", "Stand--Idle")); cp.Pose("Idle", .5f); }
-                else if (isG && anim != null) { cp = new ClipPlayer(anim, ClipPlayer.Load("Models/Chars2/" + h.gltf)); cp.Pose("Idle_Gun_Pointing", .3f); }
-                else if (anim != null) { anim.runtimeAnimatorController = Resources.Load<RuntimeAnimatorController>("Anim/Fighter"); anim.Update(.3f); }
-                if (isG) foreach (var r in m.GetComponentsInChildren<Renderer>()) foreach (var mat in r.materials)
-                        if (mat.HasProperty("baseColorFactor")) { Color bc = mat.GetColor("baseColorFactor"); Color.RGBToHSV(bc, out float hh, out float ss, out float vv); if (ss < .35f && vv > .25f) mat.SetColor("baseColorFactor", Color.Lerp(bc, h.tint, .45f)); }
-                camGo.transform.localPosition = new Vector3(0, 1.45f, 2.6f); camGo.transform.LookAt(m.transform.position + Vector3.up * 1.35f);
-                yield return null;
-                hero[h.role] = Snap(cam, 256, 320);
-                if (cp != null) cp.Destroy();
-                Object.Destroy(m);
+                else
+                {
+                    bool isG = !fps && !string.IsNullOrEmpty(h.gltf) && Resources.Load<GameObject>("Models/Chars2/" + h.gltf) != null;
+                    var m = toon ? Arena.Model("Toon/Chars/" + ToonAssets.CharFor(h.role)) : fps ? FPSAssets.Spawn("Char/Terraformer_A", new Color(.85f, .88f, .95f), h.tint * 1.4f, h.tint) : isG ? Arena.Model("Chars2/" + h.gltf) : Arena.Model("Characters/" + h.model);
+                    if (m == null) continue;
+                    Arena.Fit(m, new Vector3(0, toon && ToonAssets.BeanAvailable ? 1.5f : 1.78f, 0));   // 豆子角色戴帽子，留出帽子的高度
+                    m.transform.SetParent(studio.transform, false);
+                    m.transform.localRotation = Quaternion.Euler(0, 160, 0);
+                    var anim = m.GetComponentInChildren<Animator>();
+                    ClipPlayer cp = null;
+                    if (toon && m != null)
+                    {
+                        foreach (var r in m.GetComponentsInChildren<Renderer>(true))
+                            if (ToonAssets.IsGunNode(r.name))
+                            {
+                                r.enabled = false;
+                                if (r.name != ToonAssets.GunFor(h.weapon)) continue;
+                                var dg = DessertGuns.Create(h.weapon, new GunParts(), false); dg.SetParent(r.transform, false); dg.localRotation = Quaternion.Euler(0, 90, 0);
+                                Vector3 ls = r.transform.lossyScale; dg.localScale = new Vector3(1.6f / ls.x, 1.6f / ls.y, 1.6f / ls.z);
+                            }
+                        ToonAssets.Recolor(m, Color.Lerp(h.tint, Color.white, .25f), h.tint);
+                        if (ToonAssets.BeanAvailable) ToonAssets.AddHat(m, h.role);
+                    }
+                    if (toon && anim != null) { cp = new ClipPlayer(anim, ClipPlayer.Load("Toon/Chars/" + ToonAssets.CharFor(h.role))); cp.Pose("Idle", .4f); }
+                    else if (fps && anim != null) { cp = new ClipPlayer(anim, FPSAssets.Clips("Anim3P", "Stand--Idle")); cp.Pose("Idle", .5f); }
+                    else if (isG && anim != null) { cp = new ClipPlayer(anim, ClipPlayer.Load("Models/Chars2/" + h.gltf)); cp.Pose("Idle_Gun_Pointing", .3f); }
+                    else if (anim != null) { anim.runtimeAnimatorController = Resources.Load<RuntimeAnimatorController>("Anim/Fighter"); anim.Update(.3f); }
+                    if (isG) foreach (var r in m.GetComponentsInChildren<Renderer>()) foreach (var mat in r.materials)
+                            if (mat.HasProperty("baseColorFactor")) { Color bc = mat.GetColor("baseColorFactor"); Color.RGBToHSV(bc, out float hh, out float ss, out float vv); if (ss < .35f && vv > .25f) mat.SetColor("baseColorFactor", Color.Lerp(bc, h.tint, .45f)); }
+                    camGo.transform.localPosition = new Vector3(0, 1.45f, 2.6f); camGo.transform.LookAt(m.transform.position + Vector3.up * 1.35f);
+                    yield return null;
+                    hero[h.role] = Snap(cam, 256, 320);
+                    if (cp != null) cp.Destroy();
+                    Object.Destroy(m);
+                }
 
                 Transform g;
                 if (toon) g = GunModel.Create(h.weapon, out _, h.tint, false);
@@ -74,7 +94,7 @@ namespace NeonSiege
                 cam.fieldOfView = 20;
                 if (toon) FrameGun(cam, g, 320f / 120f);   // V29.2：按模型包围盒取景，图标占满（以前固定距离，枪只占一小块）
                 yield return null;
-                gun[h.role] = Snap(cam, 320, 120); gunById[h.weapon.id] = gun[h.role];
+                gun[h.role] = toon ? Snap(cam, 1024, 384) : Snap(cam, 320, 120); gunById[h.weapon.id] = gun[h.role];
                 Object.Destroy(g.gameObject);
                 cam.fieldOfView = 26;
             }
@@ -91,7 +111,7 @@ namespace NeonSiege
                     camGo.transform.localPosition = new Vector3(0, 1.02f, -2.6f); camGo.transform.LookAt(pg.position + Vector3.forward * .15f);
                     if (ToonAssets.Available) FrameGun(cam, pg, 320f / 120f);
                     yield return null;
-                    gunById[Config.Pistol.id] = Snap(cam, 320, 120);
+                    gunById[Config.Pistol.id] = ToonAssets.Available ? Snap(cam, 1024, 384) : Snap(cam, 320, 120);
                     Object.Destroy(pg.gameObject);
                 }
             }
@@ -101,10 +121,14 @@ namespace NeonSiege
 
         static void FrameGun(Camera cam, Transform g, float aspect)
         {
-            var rs = g.GetComponentsInChildren<Renderer>(); if (rs.Length == 0) return;
+            BerryMarket.Finish(g);
+            // 玩具陈列视角略微朝向观众，忽略已隐藏的旧外观包围盒。
+            if(ToonAssets.Available)g.localRotation=Quaternion.Euler(-7,66,-8);
+            var rs=System.Array.FindAll(g.GetComponentsInChildren<Renderer>(),r=>r.enabled);
+            if(rs.Length==0)return;
             Bounds b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
             float tanV = Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad);
-            float dist = Mathf.Max(b.extents.y / tanV, b.extents.x / (tanV * aspect)) * 1.12f + b.extents.z;
+            float dist = Mathf.Max(b.extents.y / tanV, b.extents.x / (tanV * aspect)) * 1.035f + b.extents.z*.58f;
             cam.transform.position = b.center - Vector3.forward * dist + Vector3.up * dist * .04f; cam.transform.LookAt(b.center);
         }
 
@@ -113,7 +137,9 @@ namespace NeonSiege
             var rt = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32);
             cam.targetTexture = rt; cam.Render();
             RenderTexture.active = rt;
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, true) {
+                filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp
+            };
             tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply();
             RenderTexture.active = null; cam.targetTexture = null; RenderTexture.ReleaseTemporary(rt);
             return tex;

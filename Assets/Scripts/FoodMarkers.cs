@@ -36,7 +36,8 @@ namespace NeonSiege
                 foreach (var e in Links.ElementsFor(p.role))
                 {
                     if (e.interact || e.key == null || Links.Flat(e.pos, p.transform.position) > FoodGuide.DetailRange) continue;
-                    Show(e.key, e.pos, e.label, Links.Gold, e.h, cam);
+                    if(Candy.On && e.key is JumpPad && (Tutorial.Active || GameUI.NearLink))continue;
+                Show(e.key, e.pos, e.label, Links.Gold, e.h, cam);
                 }
             // V21：食材气泡写配方（近处），手上有一样时绿色 = 能凑成，灰色 = 凑不成（要按住 G 才捡）
             foreach (var ip in IngredientPickup.Live)
@@ -117,9 +118,13 @@ namespace NeonSiege
                 mk.bg.transform.localScale = new Vector3(longest * .19f + .45f, .42f * lines.Length, 1f);
             }
             if (mk.color != c) { mk.color = c; mk.text.color = Color.Lerp(c, Color.white, .35f); if (mk.arrow != null) mk.arrow.color = c; }
+            // 保留远处光环与标记数据，走近时再显示能读清的字。紧急提示和空投仍可远看。
+            var player=Match.I.player;
+            bool detail=!Candy.On || (dist<=12 && (!player || !player.Inspecting)) || key is DeliveryCrate || key is Drone || key is BlastCharge;
+            if(mk.bubble.gameObject.activeSelf!=detail)mk.bubble.gameObject.SetActive(detail);
             float t = Time.time + mk.seed;
             mk.ring.localScale = Vector3.one * (1.25f + .12f * Mathf.Sin(t * 4f));
-            float s = Mathf.Clamp(dist * .045f, .7f, 1.6f);
+            float s = Candy.On?Mathf.Clamp(dist*.088f,.72f,1.3f):Mathf.Clamp(dist * .045f, .7f, 1.6f);
             mk.bubble.localPosition = Vector3.up * (h + .1f * Mathf.Sin(t * 3f));
             mk.bubble.localScale = Vector3.one * s;
             if (cam != null) mk.bubble.rotation = Quaternion.LookRotation(mk.bubble.position - cam.transform.position);

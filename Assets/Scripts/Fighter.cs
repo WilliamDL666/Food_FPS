@@ -34,15 +34,19 @@ namespace NeonSiege
 
         public bool Buy(WeaponSpec w)
         {
-            if (Match.I == null || Match.I.phase != Phase.Prep || w == W) return false;
+            if (Match.I == null || w == W) return false;
+            bool practice = Tutorial.Active && this == Match.I.player && Match.I.ui != null && Match.I.ui.BuyOpen;
+            if (Match.I.phase != Phase.Prep && !practice) return false;
             int price = Config.Price(Hero, w);
             if (credits < price) return false;
             credits -= price; Equip(w);
+            if (practice && price > 0) Tutorial.Runner.RecordPurchase();
             if (human) Sfx.Ui("confirmation", .45f, 1.1f);
             return true;
         }
         public void Equip(WeaponSpec w)
         {
+            lensIndex=1;
             weapon = w; ammo = W.magazine; reloadEndAt = 0; bloom = 0; sprayShots = 0;
             drawUntil = Time.time + W.drawTime;   // V20：拔枪时间
             BuildVisuals();
@@ -50,6 +54,11 @@ namespace NeonSiege
         public float hp = Config.MaxHp, armor = Config.MaxArmor;
         public int ammo, skillCharges;
         public float skillRechargeAt, guardUntil;
+        public float foamHP, foamUntil, rushUntil, silenceUntil, pactUntil, staggerUntil, pocketAt, teaUntil;
+        public bool revived41;
+        public int pocket;
+        public bool Silenced=>Time.time<silenceUntil;
+        public float Foam=>Time.time<foamUntil?foamHP:0;
         public readonly Stats stats = new Stats();
         public readonly Stats matchStats = new Stats();
         public CharacterController cc;
@@ -92,6 +101,8 @@ namespace NeonSiege
         public float ViewSprintPose { get { return sprintPose; } }
         public Vector3 ViewPivotLocal { get { return viewPivot != null ? viewPivot.localPosition : Vector3.zero; } }
         public Vector3 ViewAdsLocal { get { return viewAds; } }
+        internal TreatDisplay inspection;
+        internal bool Inspecting => inspection && inspection.Playing;
         public bool HasViewModel { get { return viewPivot != null; } }
         // 只因为站在焦糖火里而暴露（芥末签 / 夜鸦被动 / 大招等其它来源延长了暴露时间时为 false）
         public bool RevealedByFireOnly { get { return Revealed && fireRevealUntil >= revealedUntil - .001f; } }
@@ -123,7 +134,9 @@ namespace NeonSiege
         public bool FoodAim { get { return ToonAssets.Available && aiming && adsK > .85f; } }
         public void Freeze(float t) { freezeUntil = Mathf.Max(freezeUntil, Time.time + t); }
         public float lastDamageAt; public Vector3 lastDamageFrom; public float lastArmorBreakAt = -10;
-        public float hitMarkerUntil; public bool hitMarkerKill, hitMarkerHead; public float armorBreakMarkAt = -10; float fovKick;
+        public readonly CandyFeedback sugar = new CandyFeedback();
+        public float hitMarkerUntil; public bool hitMarkerKill, hitMarkerHead; public float armorBreakMarkAt = -10; float fovKick, lastPulse;
+        internal float VisualPulse => lastPulse;
         // V23：大招 / 技能的镜头反馈（轻微点头 + 视野脉冲 + 震动），幅度统一乘 Tune.ShakeScale（设置里的"镜头震动幅度"）；AI 不做
         float ultFov; public float UltFovPulse { get { return ultFov; } }
         public void ViewNudge(float pitchDeg, float fovAdd, float shake)
@@ -157,6 +170,22 @@ namespace NeonSiege
         public float mouseSensitivity = 2.0f;
         public bool adsToggle;            // V4：右键切换开镜
         float aimedAt = -1;
+        // 甜品镜片使用每位玩家自己的档位，切换外观时回到默认倍率。
+        int lensIndex=1;
+        internal int LensIndex=>lensIndex;
+        internal bool HasCandyLens=>human && W.id=="DMR-3" && Candy.On;
+        internal float LensZoom=>HasCandyLens && lensIndex!=1?(lensIndex==0?2f:6f):W.adsZoom;
+        internal bool StepLens(int direction,bool cycle=false)
+        {
+            var m=Match.I;
+            if(!HasCandyLens||!alive||!aiming||adsK<.6f||direction==0||!m||!m.ui||m.ui.HudOverlayOpen||
+                m.ui.Blocking||CamView.Active||Skills.Previewing(this)||Time.timeScale<=0)return false;
+            int next=cycle?(lensIndex+1)%3:Mathf.Clamp(lensIndex+(direction>0?1:-1),0,2);
+            if(next==lensIndex)return false;
+            lensIndex=next;
+            if(!scripted)Sfx.Ui("food_treat_chime",.19f,.82f+.14f*lensIndex);
+            return true;
+        }
         public bool Scoped { get { return aiming && W.sight == "scope" && aimedAt > 0 && Time.time - aimedAt > .12f; } }
 
         public bool IsReloading { get { return reloadEndAt > 0; } }
@@ -204,7 +233,11 @@ namespace NeonSiege
         public void Init(int t, bool isHuman, Role r, int s)
         {
             team = t; human = isHuman; role = r; slot = s;
-            if (ToonAssets.Available) Food.f = this;
+            if (ToonAssets.Available)
+            {
+                Food.f=this;
+                if(!GetComponent<StreetHistory>())gameObject.AddComponent<StreetHistory>();
+            }
             cc = GetComponent<CharacterController>();
             cc.height = 1.92f; cc.radius = .4f; cc.center = new Vector3(0, .96f, 0); cc.stepOffset = .45f; cc.slopeLimit = 45;
             if (human)
@@ -219,6 +252,29 @@ namespace NeonSiege
             BuildVisuals();
         }
 
+        // The scene owns the camera and listener. Only the first-person rig belongs to this roster.
+        internal void RetireFromMatch()
+        {
+            if (usingInteract != null) usingInteract.Release(this);
+            if (grenadeArc) Destroy(grenadeArc.gameObject);
+            if (human && cam)
+            {
+                cam.transform.SetParent(null, true);
+                ReleaseView();
+                if (viewPan) { viewPan.gameObject.SetActive(false); Destroy(viewPan.gameObject); }
+            }
+            alive=false;
+            gameObject.SetActive(false);
+            Destroy(gameObject);
+        }
+        internal void LeaveLobbyView()
+        {
+            // Lobby flyover writes world coordinates. Start the next frame at eye height.
+            camHeight=1.62f;
+            AttachCamera();
+            if (cam) cam.fieldOfView=GameSettings.Fov;
+            SetViewModelVisible(true);
+        }
         public void AttachCamera()
         {
             if (cam == null) return;
@@ -237,9 +293,23 @@ namespace NeonSiege
 
         // V12：FPSSample 第一人称手臂 + 武器（真实持枪、换弹、开镜、冲刺动画）
         public FPSViewModel fpsView;
+        void SetFlashTint(Renderer target, Color color)
+        {
+            muzzleFlash = target;
+            muzzleFlash.sharedMaterial = Fx.Additive;
+            var block = new MaterialPropertyBlock();
+            block.SetColor("_TintColor", color);
+            muzzleFlash.SetPropertyBlock(block);
+        }
+        void ReleaseView()
+        {
+            if (viewPivot) { viewPivot.gameObject.SetActive(false); Destroy(viewPivot.gameObject); }
+        }
+
         void BuildViewModel()
         {
-            if (viewPivot != null) Destroy(viewPivot.gameObject);
+            inspection=null;
+            ReleaseView();
             viewPivot = new GameObject("第一人称武器").transform;
             viewPivot.SetParent(cam.transform, false);
             fpsView = FPSAssets.Available && !ToonAssets.Available ? FPSViewModel.Create(this, viewPivot) : null;
@@ -253,8 +323,7 @@ namespace NeonSiege
                 muzzleLight.color = new Color(1f, .8f, .5f); muzzleLight.intensity = 0; muzzleLight.shadows = LightShadows.None;
                 var fl = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(fl.GetComponent<Collider>());
                 fl.transform.SetParent(muzzle, false); fl.transform.localScale = Vector3.one * (W.muzzleDevice == "suppressor" ? .08f : .2f);
-                muzzleFlash = fl.GetComponent<Renderer>(); muzzleFlash.material = new Material(Fx.Additive);
-                muzzleFlash.material.SetColor("_TintColor", new Color(1f, .75f, .4f));
+                SetFlashTint(fl.GetComponent<Renderer>(), new Color(1f, .75f, .4f));
                 muzzleFlash.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; muzzleFlash.enabled = false;
                 return;
             }
@@ -262,6 +331,7 @@ namespace NeonSiege
             viewPivot.localPosition = viewHip;
             viewGun = GunModel.Create(W, out viewParts, Hero.tint, true);
             viewGun.SetParent(viewPivot, false);
+            if(human && ToonAssets.Available)inspection=viewGun.GetComponentInChildren<TreatDisplay>();
             var vAnim = viewGun.GetComponent<FoodGunAnim>(); if (vAnim != null) vAnim.owner = this;
             viewHip = V28.Seat(this, viewGun, viewHip); viewPivot.localPosition = viewHip;   // V28：分枪构图 + 后坐弹簧 / 拔枪 / 换弹可动件
             if (viewParts.arms != null) FighterAvatar.TintFPArms(viewParts.arms, Config.TeamColor(team), Hero.tint);   // V22：袖子 = 队伍色，罗纹袖口 = 英雄色
@@ -283,8 +353,7 @@ namespace NeonSiege
             var flash = GameObject.CreatePrimitive(PrimitiveType.Quad);
             Destroy(flash.GetComponent<Collider>());
             flash.transform.SetParent(muzzle, false); flash.transform.localScale = Vector3.one * (W.muzzleDevice == "suppressor" ? .08f : .2f);
-            muzzleFlash = flash.GetComponent<Renderer>(); muzzleFlash.material = new Material(Fx.Additive);
-            muzzleFlash.material.SetColor("_TintColor", Color.Lerp(Hero.tint, new Color(1f, .75f, .4f), .6f));
+            SetFlashTint(flash.GetComponent<Renderer>(), Color.Lerp(Hero.tint, new Color(1f, .75f, .4f), .6f));
             muzzleFlash.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; muzzleFlash.enabled = false;
         }
 
@@ -305,13 +374,19 @@ namespace NeonSiege
             alive = true; hp = Config.MaxHp; armor = Config.MaxArmor; ammo = W.magazine; skillCharges = Hero.skill.maxCharges; skillRechargeAt = 0; guardUntil = 0;
             reloadEndAt = 0; bloom = 0; verticalSpeed = 0; velocity = Vector3.zero; mantling = false; slideUntil = 0; recoilDebt = 0; landDip = 0; lean = 0; botLean = 0; grenades = 1; sprayShots = 0; meleeUntil = 0; crouching = aiming = sprinting = false; adsToggle = false;
             revealedUntil = hiddenFromScanUntil = jammedUntil = shieldActiveUntil = dashUntil = aimRecoveryUntil = mustardUntil = 0;
+            foamHP=foamUntil=rushUntil=silenceUntil=pactUntil=staggerUntil=pocketAt=teaUntil=0; pocket=0;
             damagedBy.Clear(); usingInteract = null; burstLeft = 0; bombBusy = false; roundKills = 0;
             stats.Clear();
             if (avatar != null) avatar.Revive();
             if (builtFor != W) BuildVisuals();
             if (human) { AttachCamera(); if (viewPivot != null) viewPivot.gameObject.SetActive(true); }
             prone = false; SetHeight(false); freezeUntil = 0;
+            // 复活时同时清除上次移动指令，否则下一次取输入时会重新蹲下。
+            botMove=Vector3.zero;
+            botCrouch=botSprint=botJump=botUse=false;
+            lensIndex=1;
             stamina = Tune.StaminaMax; exhausted = false; adsK = 0; damageLog.Clear(); drawUntil = 0; proneChangeUntil = 0;
+            sugar.Clear(); hitMarkerUntil=killBannerUntil=0; armorBreakMarkAt=-10;
             staminaWasFull = true; staminaFullAt = staminaRecoveredAt = exhaustedAt = swallowedAt = -100f; fireRevealUntil = 0; sprintPose = 0; recapKiller = null;
             armorClass = armorOverride >= 0 ? armorOverride : Hero.armorClass; helmetClass = armorOverride >= 0 ? armorOverride : Hero.helmetClass;
             if (ToonAssets.Available) Food.OnRespawn();
@@ -326,6 +401,7 @@ namespace NeonSiege
         // ------------------------------------------------------------------ update
         void Update()
         {
+            if(inspection)inspection.ResetView();
             if (!alive || Match.I == null) return;
             bool canAct = Match.I.CanAct;
             bool frozen = Match.I.phase == Phase.RoundEnd || Match.I.phase == Phase.MatchEnd || (human && Match.I.ui != null && Match.I.ui.Blocking) || (human && CamView.Active);   // V25：看监控时不能动
@@ -346,11 +422,17 @@ namespace NeonSiege
             {
                 if (human && !scripted)
                 {
+                    if(aiming && HasCandyLens && !Input.GetMouseButtonDown(1))
+                    {
+                        float wheel=Input.mouseScrollDelta.y;
+                        if(Input.GetKeyDown(KeyCode.J))StepLens(1,true);
+                        else if(Mathf.Abs(wheel)>.001f)StepLens(wheel>0?1:-1);
+                    }
                     mouseSensitivity = GameSettings.Sensitivity;
                     if (Cursor.lockState == CursorLockMode.Locked)
                     {
                         // V20：开镜灵敏度按视野换算（屏幕中心手感一致），再乘玩家设置的倍率
-                        float adsMul = adsK > .01f ? Mathf.Lerp(1f, Mathf.Tan(GameSettings.Fov / W.adsZoom * .5f * Mathf.Deg2Rad) / Mathf.Tan(GameSettings.Fov * .5f * Mathf.Deg2Rad) * GameSettings.AdsSensitivity, adsK) : 1f;
+                        float adsMul = adsK > .01f ? Mathf.Lerp(1f, Mathf.Tan(GameSettings.Fov / LensZoom * .5f * Mathf.Deg2Rad) / Mathf.Tan(GameSettings.Fov * .5f * Mathf.Deg2Rad) * GameSettings.AdsSensitivity, adsK) : 1f;
                         float my = Input.GetAxis("Mouse Y") * mouseSensitivity * adsMul;
                         yaw += Input.GetAxis("Mouse X") * mouseSensitivity * adsMul;
                         pitch = Mathf.Clamp(pitch - my, -85, 85);
@@ -367,7 +449,7 @@ namespace NeonSiege
                     if (Input.GetMouseButtonDown(1) && !Skills.Previewing(this)) { adsToggle = !adsToggle; if (adsToggle) Sfx.Ui("click", .25f, 1.6f); }
                     if (wantSprint && wish.sqrMagnitude > .1f) adsToggle = false;
                     ads = Tune.AdsHold ? Input.GetMouseButton(1) && !Skills.Previewing(this) : adsToggle;
-                    use = (Input.GetKey(KeyCode.G) || scriptUse) && canAct;
+                    use = (Input.GetKey(KeyCode.G) || scriptUse) && (canAct || (TwinWard.Active && Match.I.phase==Phase.Prep));
                     if (Input.GetKeyDown(KeyCode.R)) Reload();
                     UpdateLean((Input.GetKey(KeyCode.E) ? 1 : 0) - (Input.GetKey(KeyCode.Q) ? 1 : 0));
                     if (canAct && grenades > 0 && Input.GetKey(KeyCode.Alpha4)) PreviewGrenade(true);
@@ -376,6 +458,7 @@ namespace NeonSiege
                     if (canAct && Input.GetMouseButtonDown(2)) Pings.FromAim(this);   // V22 第三期：中键团队标记（敌人 / 这里 / 这儿能联动）
                     if (ToonAssets.Available)
                     {
+                        if (canAct && Input.GetKeyDown(KeyCode.K)) { if(Crossroads.Five)MarketKit.Use(this);else Signature.Board(this); }
                         if (canAct && Input.GetKeyDown(KeyCode.X)) Food.TryUlt();   // V18：大招
                         if (Input.GetKeyDown(KeyCode.Alpha1)) Food.Emote("Wave");    // 表情
                         if (Input.GetKeyDown(KeyCode.Alpha2)) Food.Emote("Yes");
@@ -385,7 +468,7 @@ namespace NeonSiege
                 }
                 else
                 {
-                    wish = botMove; wantSprint = botSprint; wantCrouch = botCrouch; jump = botJump; trigger = botTrigger && canAct; ads = botAim; use = (botUse || scriptUse) && canAct;
+                    wish = botMove; wantSprint = botSprint; wantCrouch = botCrouch; jump = botJump; trigger = botTrigger && canAct; ads = botAim; use = (botUse || scriptUse) && (canAct || (TwinWard.Active && Match.I.phase==Phase.Prep));
                     botJump = false;
                     UpdateLean(botLean);
                 }
@@ -414,7 +497,8 @@ namespace NeonSiege
             // V20：体力 —— 冲刺消耗，停下一会儿后恢复；耗尽后要恢复到一定值才能再冲刺
             if (sprinting && !Sliding) { stamina = Mathf.Max(0, stamina - Tune.SprintDrain * (Time.time < mustardUntil ? Config.MustardSprintDrain : 1f) * Time.deltaTime); staminaUsedAt = Time.time; if (stamina <= 0) { if (!exhausted) { stats.exhaustCount++; exhaustedAt = Time.time; } exhausted = true; } }
             else if (Time.time - staminaUsedAt > Tune.RegenDelay) stamina = Mathf.Min(Tune.StaminaMax, stamina + Tune.StaminaRegen * Time.deltaTime);
-            if (exhausted && stamina >= Tune.ExhaustRecover) { exhausted = false; staminaRecoveredAt = Time.time; }   // V22：过线那一刻状态带闪一下
+            if (exhausted && stamina >= Tune.ExhaustRecover) { exhausted = false; staminaRecoveredAt = Time.time;
+                if(human && ToonAssets.Available) Sfx.Ui("food_sugar_ready",.36f); }   // V22：过线那一刻状态带闪一下
             bool staminaFull = stamina >= Tune.StaminaMax - .5f;
             if (staminaFull && !staminaWasFull) staminaFullAt = Time.time;   // 回满后 HudStaminaFade 秒淡出
             staminaWasFull = staminaFull;
@@ -426,6 +510,7 @@ namespace NeonSiege
             Move(wish, jump);
             if (Dashing) trigger = false;
             HandleTrigger(trigger);
+            if(inspection)inspection.Tick(this,frozen||trigger||ads||use||Time.time<meleeUntil);
             if (human) UpdateView();
         }
 
@@ -433,7 +518,10 @@ namespace NeonSiege
         {
             if (Dashing || mantling) return;
             float speed = sprinting ? Config.SprintSpeed : prone ? Tune.ProneSpeed : crouching ? Config.CrouchSpeed : Config.WalkSpeed;
+            if (!prone && Signature.Driving(this)) speed *= 1.48f;
             if (aiming) speed *= Mathf.Lerp(1f, Tune.AdsMoveMul, adsK);
+            if(Time.time<rushUntil)speed*=1.32f;
+            else if(Time.time<teaUntil)speed*=1.15f;
             speed *= W.moveMultiplier * Ballistics.WeightSpeedMul(this);
             if (Time.time < proneChangeUntil) speed *= .2f;
             if (ShieldUp) speed *= Config.ShieldMoveMultiplier;
@@ -472,6 +560,7 @@ namespace NeonSiege
                 stamina = Mathf.Max(0, stamina - Tune.JumpCost); staminaUsedAt = Time.time;
             }
             verticalSpeed = V24.Vertical(this, verticalSpeed);   // V24：= 原来的 "-= Gravity * dt"；被可乐托起时改成托举 / 悬浮 / 羽毛缓降
+            if(Signature.Live.Count>0&&!bombBusy&&!prone&&!mantling)planar=Signature.Flow(this,planar,wish);
             velocity = planar + Vector3.up * verticalSpeed;
             var flags = cc.Move(velocity * Time.deltaTime);
             if ((flags & CollisionFlags.Above) != 0 && verticalSpeed > 0) verticalSpeed = 0;
@@ -656,9 +745,9 @@ namespace NeonSiege
         {
             UseHeld = held;
             // Bomb first (plant / defuse), then world interactables.
-            if (Match.I.BombAction(this, held, Time.deltaTime)) { if (usingInteract != null) { usingInteract.Release(this); usingInteract = null; } return; }
+            if (Match.I.CanAct && Match.I.BombAction(this, held, Time.deltaTime)) { if (usingInteract != null) { usingInteract.Release(this); usingInteract = null; } return; }
             Interactable near = held ? Interactable.Nearest(this) : null;
-            if (near != null) { usingInteract = near; if (near.Hold(this, Time.deltaTime)) usingInteract = null; }
+            if (near != null) { if(usingInteract && usingInteract!=near)usingInteract.Release(this); usingInteract = near; if (near.Hold(this, Time.deltaTime)) usingInteract = null; }
             else if (usingInteract != null) { usingInteract.Release(this); usingInteract = null; }
         }
 
@@ -712,7 +801,7 @@ namespace NeonSiege
             }
             bloom = Mathf.Min(W.maxBloom, bloom + W.bloomPerShot * (W.automatic && sprayShots <= 2 ? .4f : 1f));
             bool suppressed = W.muzzleDevice == "suppressor";
-            if (ToonAssets.Available) Sfx.Play(FoodFx.For(W).sound, visualStart, human ? .7f : .9f, Random.Range(.94f, 1.08f), human ? .1f : 1f, 70f);   // V17：噗、啵、咕叽
+            if (ToonAssets.Available) Sfx.Play(FoodFx.For(W).sound, visualStart, human ? sugar.Press(Time.time) : .9f, Random.Range(.94f, 1.08f), human ? .1f : 1f, 70f);   // V17：噗、啵、咕叽
             else Sfx.Play(W.sound, visualStart, (human ? .55f : .85f) * (suppressed ? .55f : 1f), W.soundPitch * (suppressed ? 1.15f : 1f), human ? .1f : 1f, suppressed ? 45f : 90f);
             // V13：远处听到的是带回声的远场枪声（Sonniss 远距离录音），近处的干声随距离被盖过
             if (!human && Camera.main != null && !suppressed && !ToonAssets.Available)
@@ -790,15 +879,26 @@ namespace NeonSiege
                 {
                     hitMarkerUntil = Time.time + (killed ? .4f : .18f); hitMarkerHead = head; hitMarkerKill = killed;
                     bool broke = armorHit && f.armor <= 0 && !killed;
-                    // Apex-style layered hit audio: shield tick vs flesh thud, headshot ping, armor shatter.
-                    float heavy = Mathf.Clamp01(dmg / 60f);   // Xonotic-style: bigger hits sound lower
-                    if (armorHit) Sfx.Ui("impactMetal_light", .42f, Mathf.Lerp(1.9f, 1.25f, heavy)); else Sfx.Ui(ToonAssets.Available ? "food_squish" : "hit_body", .6f, Mathf.Lerp(1.2f, .85f, heavy));
-                    if (head) Sfx.Ui("impactBell_heavy", .28f, 1.9f);
-                    if (broke) { Sfx.Ui("impactGlass_heavy", .6f, 1.25f); armorBreakMarkAt = Time.time; Fx.Burst(f.Chest, -dir, new Color(.35f, .75f, 1f), 40, 6f, .05f, .6f, 1.2f); Fx.Flash(f.Chest, new Color(.3f, .7f, 1f), 3f, 4f, .2f); }
-                    if (killed) Sfx.Ui("confirmation", .5f, 1f);
+                    if(ToonAssets.Available)
+                    {
+                        sugar.Show(killed?SugarCue.Finish:broke?SugarCue.Shell:head?SugarCue.Crisp:SugarCue.Touch,head,Time.time);
+                        if(broke)
+                        {
+                            armorBreakMarkAt=Time.time;
+                            Fx.Burst(f.Chest,-dir,new Color(.32f,.82f,1),CandyFeedback.Calm?5:16,4,.052f,.34f,1);
+                        }
+                    }
+                    else
+                    {
+                        float heavy = Mathf.Clamp01(dmg / 60f);
+                        if (armorHit) Sfx.Ui("impactMetal_light", .42f, Mathf.Lerp(1.9f, 1.25f, heavy)); else Sfx.Ui("hit_body", .6f, Mathf.Lerp(1.2f, .85f, heavy));
+                        if (head) Sfx.Ui("impactBell_heavy", .28f, 1.9f);
+                        if (broke) { Sfx.Ui("impactGlass_heavy", .6f, 1.25f); armorBreakMarkAt = Time.time; Fx.Burst(f.Chest, -dir, new Color(.35f, .75f, 1f), 40, 6f, .05f, .6f, 1.2f); Fx.Flash(f.Chest, new Color(.35f, .7f, 1f), 3f, 4f, .2f); }
+                        if (killed) Sfx.Ui("confirmation", .5f, 1f);
+                    }
                     fovKick += head ? 1.4f : .7f;
                     Fx.AddNumber(h.point, dmg, head, armorHit, killed, f); hitPunchAt = Time.time;
-                    if (killed) { killBanner = (head ? "爆头击杀 " : "击杀 ") + f.Hero.name; killBannerUntil = Time.time + 2.2f; lastVictim = f; lastKillHead = head; roundKills++; Match.I.RequestHitstop(); Sfx.Ui("impactBell_heavy", .45f, .7f); punchPitch -= 2f; }
+                    if (killed) { killBanner = (head ? "爆头击杀 " : "击杀 ") + f.Hero.name; killBannerUntil = Time.time + 2.2f; lastVictim = f; lastKillHead = head; roundKills++; Match.I.RequestHitstop(); if(!ToonAssets.Available) Sfx.Ui("impactBell_heavy", .45f, .7f); if(!CandyFeedback.Calm) punchPitch -= 2f; }
                 }
                 if (ToonAssets.Available)
                 {
@@ -821,7 +921,7 @@ namespace NeonSiege
                 float coverDmg = w.bodyDamage * Falloff(distance, w) * (role == Role.Ironwall ? 1.25f : 1f);
                 if (target.TakeDamage(coverDmg, this, false))
                 {
-                    if (human) { hitMarkerUntil = Time.time + .1f; hitMarkerHead = false; hitMarkerKill = false; }
+                    if (human && !ToonAssets.Available) { hitMarkerUntil = Time.time + .1f; hitMarkerHead = false; hitMarkerKill = false; }
                     if (ToonAssets.Available) FoodFx.Impact(h.point, h.normal, w); else Fx.Sparks(h.point, h.normal, new Color(.5f, .9f, 1f), 6);
                     return true;
                 }
@@ -889,8 +989,20 @@ namespace NeonSiege
         {
             bool hasCtx = DamageCtx.Take(out DamageKind ck, out string cn);   // 先取走，免得串到下一次
             if (!alive || Match.I.phase != Phase.Live) return false;
+            if(inspection && amount>0)inspection.Stop(true);
             if (Time.time < guardUntil) amount *= 1f - Config.DashDamageReduction;
             if (explosive && ToonAssets.Available && role == Role.Ironwall) amount *= .5f;   // 铁幕被动
+            float impact=amount+Mathf.Max(0,armorShare);
+            if(Foam>0 && impact>0)
+            {
+                float absorbed=Mathf.Min(Foam,impact);
+                float k=1-absorbed/impact;
+                foamHP-=absorbed; amount*=k;
+                if(armorShare>0)armorShare*=k;
+                Fx.Burst(Chest,Vector3.up,TeamPower.Mint,foamHP<=0?16:5,2,.08f,.3f,.1f);
+                if(foamHP<=0)SkillPop.Show(this,"奶盖破裂",TeamPower.Mint);
+                if(k<=0){lastDamageAt=Time.time;lastDamageFrom=from;return false;}
+            }
             float total = amount;
             float toArmor;
             if (armorShare >= 0) { toArmor = Mathf.Min(armor, armorShare); armor -= toArmor; }   // V20：子弹 —— 生命 / 护甲的分配已经按穿透算好
@@ -925,6 +1037,12 @@ namespace NeonSiege
                 Fx.shake = Mathf.Max(Fx.shake, explosive ? .7f : .18f);
             }
             if (hp > 0) return false;
+            if(Time.time<pactUntil && ck!=DamageKind.Bomb)
+            {
+                pactUntil=0;hp=28;guardUntil=Time.time+.45f;
+                TeamPower.Pop(this,"续命！",TeamPower.Mint);
+                return false;
+            }
             Die(source, head);
             return true;
         }
@@ -980,20 +1098,31 @@ namespace NeonSiege
             camHeight = cam.transform.localPosition.y - ultCamOff.y;
             punchPitch = Mathf.Lerp(punchPitch, 0, Time.deltaTime * 9f); punchYaw = Mathf.Lerp(punchYaw, 0, Time.deltaTime * 9f);
             Fx.shake = Mathf.MoveTowards(Fx.shake, 0, Time.deltaTime * 1.6f);
-            Vector3 shakeOff = Fx.shake > 0 ? new Vector3(Mathf.PerlinNoise(Time.time * 25, 0) - .5f, Mathf.PerlinNoise(0, Time.time * 25) - .5f, 0) * Fx.shake * 6f * Tune.ShakeScale : Vector3.zero;
-            cam.transform.localRotation = Quaternion.Euler(pitch + punchPitch + shakeOff.y, punchYaw + shakeOff.x, shakeOff.x * .5f + camRoll - lean * 14f);
+            Vector3 shakeOff = Fx.shake > 0 ? new Vector3(Mathf.PerlinNoise(Time.time * 25, 0) - .5f, Mathf.PerlinNoise(0, Time.time * 25) - .5f, 0) * Fx.shake * 6f * Tune.ShakeScale * CandyFeedback.Bob : Vector3.zero;
+            cam.transform.localRotation = Quaternion.Euler(pitch + punchPitch + shakeOff.y, punchYaw + shakeOff.x, shakeOff.x * .5f + camRoll * CandyFeedback.Bob - lean * 14f);
             float baseFov = GameSettings.Fov;
-            float targetFov = adsK > 0 ? Mathf.Lerp(baseFov, baseFov / W.adsZoom, adsK) : Sliding ? baseFov + Tune.SlideFovAdd : sprinting ? baseFov + Tune.SprintFovAdd : baseFov;
+            float targetFov = adsK > 0 ? Mathf.Lerp(baseFov, baseFov / LensZoom, adsK) : Sliding ? baseFov + Tune.SlideFovAdd : sprinting ? baseFov + Tune.SprintFovAdd : baseFov;
             if (Dashing) targetFov = 92f;
             ultFov = Mathf.Lerp(ultFov, 0f, Time.deltaTime * 5f); targetFov += ultFov;   // V23：大招视野脉冲
-            fovKick = Mathf.Lerp(Mathf.Min(fovKick, 4f), 0, Time.deltaTime * 12f);
+            fovKick = ToonAssets.Available ? Mathf.Min(fovKick,4f) :
+                Mathf.Lerp(Mathf.Min(fovKick, 4f), 0, Time.deltaTime * 12f);
             // V22：开镜过程中视野直接跟 adsK（和枪模、散布同一个进度），其它情况保持平滑过渡
             float fovNow = adsK > 0f && adsK < 1f && !Dashing ? targetFov : Mathf.Lerp(cam.fieldOfView, targetFov, Time.deltaTime * 14f);
-            cam.fieldOfView = fovNow + fovKick * (aiming ? .3f : 1f) * Time.deltaTime * 10f;
+            if (ToonAssets.Available)
+            {
+                // 视野反馈与上帧基准分离，不累加显示偏移。
+                float rest = cam.fieldOfView - lastPulse;
+                float follow = 1-Mathf.Exp(-14*Time.deltaTime);
+                fovNow = adsK>0 && adsK<1 && !Dashing ? targetFov : Mathf.Lerp(rest,targetFov,follow);
+                lastPulse = CandyFeedback.Calm?0:Mathf.Min(.85f,fovKick*.4f)*(aiming?.3f:1f);
+                cam.fieldOfView = fovNow + lastPulse;
+                fovKick*=Mathf.Exp(-12*Time.deltaTime); // 先画首帧，再衰减，避免低帧率削低峰值。
+            }
+            else cam.fieldOfView = fovNow + fovKick * (aiming ? .3f : 1f) * Time.deltaTime * 10f;
             if (viewPivot == null) return;
             float move = new Vector2(velocity.x, velocity.z).magnitude;
             viewBob += Time.deltaTime * move * 1.6f;
-            Vector3 bob = (grounded ? new Vector3(Mathf.Sin(viewBob) * .008f, Mathf.Abs(Mathf.Cos(viewBob)) * .01f, 0) * (aiming ? .2f : 1f) * Mathf.Clamp01(move / 5f) : new Vector3(0, -.02f, 0)) * Tune.BobScale;
+            Vector3 bob = (grounded ? new Vector3(Mathf.Sin(viewBob) * .008f, Mathf.Abs(Mathf.Cos(viewBob)) * .01f, 0) * (aiming ? .2f : 1f) * Mathf.Clamp01(move / 5f) : new Vector3(0, -.02f, 0)) * Tune.BobScale * CandyFeedback.Bob;
             if (Cursor.lockState == CursorLockMode.Locked)
                 viewSway = Vector3.Lerp(viewSway, new Vector3(-Input.GetAxis("Mouse X"), -Input.GetAxis("Mouse Y"), 0) * (aiming ? .002f : .006f), Time.deltaTime * 8f);
             viewKick = Mathf.MoveTowards(viewKick, 0, Time.deltaTime * .5f);

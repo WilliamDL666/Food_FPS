@@ -13,17 +13,22 @@ namespace NeonSiege
     {
         public static bool On { get { return ToonAssets.Available; } }
 
+        static Font bodyFont, displayFont;
+        public static Font BodyFont => !On ? Resources.Load<Font>("NotoSansSC") :
+            bodyFont != null ? bodyFont : bodyFont = Resources.Load<Font>(BerryMarket.Path+"MarketSans") ?? Resources.Load<Font>("NotoSansSC");
+        public static Font DisplayFont => displayFont != null ? displayFont : displayFont = Resources.Load<Font>(BerryMarket.Path+"MarketBlack") ?? BodyFont;
+        public static float Scale(float w, float h) => Mathf.Min(h / 1080f, w / 1590f);
         // ---------------------------------------------------------------- 配色（唯一来源）
         public static readonly Color
-            Plum = new Color(.2f, .11f, .29f),       // 面板
-            PlumHi = new Color(.31f, .18f, .43f),    // 卡片里的卡片 / 次按钮
+            Plum = new Color(.175f, .104f, .27f),       // 面板
+            PlumHi = new Color(.295f, .193f, .43f),    // 卡片里的卡片 / 次按钮
             PlumLo = new Color(.11f, .05f, .17f),    // 槽
             Cocoa = new Color(.08f, .03f, .12f),     // 外描边 / 字描边
             Cream = new Color(1f, .96f, .9f),        // 主文字
-            Mute = new Color(.8f, .72f, .88f),       // 次要文字（原来的冷灰蓝 → 暖淡紫）
+            Mute = new Color(.865f, .807f, .941f),       // 次要文字（原来的冷灰蓝 → 暖淡紫）
             Ink = new Color(.16f, .07f, .22f),       // 浅色贴纸上的深色字
             Berry = new Color(1f, .36f, .56f), BerryDark = new Color(.72f, .14f, .38f),
-            Lemon = new Color(1f, .82f, .3f), Mint = new Color(.3f, .9f, .72f), Sky = new Color(.42f, .74f, 1f), Peach = new Color(1f, .6f, .42f);
+            Lemon = new Color(1f, .82f, .3f), Mint = new Color(.37f, .974f, .779f), MintDark = new Color(.104f, .59f, .52f), Sky = new Color(.42f, .74f, 1f), Peach = new Color(1f, .6f, .42f);
         public static readonly Color Blue = Sky, Grape = new Color(.62f, .45f, 1f), Orange = Peach, CreamDeep = PlumHi;
 
         public static int Cards, Buttons, Inked;   // 测试读
@@ -132,7 +137,7 @@ namespace NeonSiege
         public static Color Readable(Color c) { return Tone(c); }
 
         // 只给 16 号以上的字加粗；小字动态加粗会糊
-        public static FontStyle Bold(GUIStyle s) { var f = s.fontStyle; if (On && s.fontSize >= 16) s.fontStyle = FontStyle.Bold; return f; }
+        public static FontStyle Bold(GUIStyle s) { var f = s.fontStyle; if (On && s.font != DisplayFont && s.font != BodyFont && s.fontSize >= 16) s.fontStyle = FontStyle.Bold; return f; }
 
         static void Label(Rect r, string t, GUIStyle s, Color c) { var o = s.normal.textColor; s.normal.textColor = c; GUI.Label(r, t, s); s.normal.textColor = o; }
         // 字 + 深色描边 + 下投影（浮在画面上 / 大标题）
@@ -167,17 +172,19 @@ namespace NeonSiege
         public static void Button(Rect r, string label, GUIStyle s, bool primary, bool enabled, bool hover)
         {
             Buttons++;
-            float lift = hover ? -2f : 0f, rad = Mathf.Min(12f, r.height * .5f);
-            Color face = !enabled ? new Color(.24f, .16f, .31f) : primary ? (hover ? Color.Lerp(Berry, Color.white, .15f) : Berry) : (hover ? Color.Lerp(PlumHi, Berry, .18f) : PlumHi);
-            Color lip = primary && enabled ? BerryDark : PlumLo;
+            bool down = hover && Input.GetMouseButton(0);
+            float lift = down ? 3f : hover ? -2f : 0f, rad = Mathf.Min(15f, r.height * .5f);
+            Color face = !enabled ? new Color(.24f, .16f, .31f) : primary ? (hover ? Color.Lerp(Mint, Color.white, .19f) : Mint) : (hover ? Color.Lerp(PlumHi, Grape, .27f) : PlumHi);
+            Color lip = primary && enabled ? MintDark : PlumLo;
             R(new Rect(r.x - 2, r.y - 2 + lift, r.width + 4, r.height + 8 - lift), Cocoa, rad + 2);
-            R(new Rect(r.x, r.y + 4, r.width, r.height), lip, rad);
+            R(new Rect(r.x, r.y + (down ? 5 : 4), r.width, r.height), lip, rad);
             var fr = new Rect(r.x, r.y + lift, r.width, r.height);
             G(fr, face, rad);
             R(new Rect(fr.x + 6, fr.y + 2, fr.width - 12, Mathf.Min(7, fr.height * .22f)), new Color(1, 1, 1, primary ? .25f : .1f), rad * .6f);
-            if (hover && !primary) R(fr, Berry, rad, 2f); else R(In(fr, 1), new Color(1, 1, 1, .12f), rad - 1, 1f);
+            if (hover && !primary) R(fr, Mint, rad, 2f); else R(In(fr, 1), new Color(1, 1, 1, .12f), rad - 1, 1f);
             if (!enabled) { var fs = Bold(s); Label(fr, label, s, new Color(.6f, .52f, .68f)); s.fontStyle = fs; }
-            else Soft(fr, label, s, primary ? Color.white : Cream);
+            else if (primary) Label(fr, label, s, Ink);
+            else Soft(fr, label, s, Cream);
         }
 
         // ---------------------------------------------------------------- 各文件小工具的统一入口

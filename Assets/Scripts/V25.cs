@@ -39,6 +39,13 @@ namespace NeonSiege
 
         // ---------------------------------------------------------------- 奶茶机 甲：加料奶茶
         static readonly Dictionary<Fighter, float> bobaUntil = new Dictionary<Fighter, float>(), slowUntil = new Dictionary<Fighter, float>();
+        internal static void ResetSession()
+        {
+            bobaUntil.Clear(); slowUntil.Clear(); spottedAt.Clear(); spottedBy.Clear();
+            hijackTeam.Clear(); hijackUntil.Clear(); pearlCount.Clear();
+            Kills.Clear(); lastRound=-1;
+            CamView.ResetSession();
+        }
         public static void DrinkBoba(Fighter f)
         {
             if (f == null) return;
@@ -525,6 +532,7 @@ namespace NeonSiege
         }
         // 截图 / 测试用：不按键直接打开监控画面（和按 5 走同一套可用监控规则）；Close() 收回（不进冷却）
         public static bool Open(Fighter p) { list.Clear(); list.AddRange(Available(p)); if (list.Count == 0) return false; Start(p); return true; }
+        internal static void ResetSession(){Close(); list.Clear(); idx=0; until=readyAt=startedAt=0;}
         public static void Close() { if (!active) return; Stop(); readyAt = 0; }
         static void Start(Fighter p)
         {
@@ -561,7 +569,7 @@ namespace NeonSiege
         static void Styles()
         {
             if (big != null) return;
-            var font = Resources.Load<Font>("NotoSansSC");
+            var font = Candy.BodyFont;
             big = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold }; if (font != null) big.font = font;
             mid = new GUIStyle(big) { fontSize = 18 }; small = new GUIStyle(big) { fontSize = 14, fontStyle = FontStyle.Normal };
             soft = new Texture2D(48, 48, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };

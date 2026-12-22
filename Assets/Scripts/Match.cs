@@ -33,7 +33,7 @@ namespace NeonSiege
     }
 
     // 爆破模式「棱能爆破」规则机：杀光对手不直接结束回合，攻方必须安装并引爆炸弹；守方拆除或拖到时间结束获胜。
-    public class Match : MonoBehaviour
+    public partial class Match : MonoBehaviour
     {
         public static Match I;
         public readonly List<Fighter> fighters = new List<Fighter>();
@@ -41,6 +41,7 @@ namespace NeonSiege
         public readonly List<RoundRecord> records = new List<RoundRecord>();
         public Fighter player;
         public GameUI ui;
+        public readonly MenuCard menu=new MenuCard();
         public Arena arena;
         public Phase phase = Phase.Prep;
         public int round;
@@ -48,7 +49,10 @@ namespace NeonSiege
         public float phaseTimer, roundClock;
         public string lastRoundResult = "", lastRoundReason = "";
         public int lastRoundWinner = -1;
+        public const int LeagueSize=5;
+        public static int TeamSize=>Mode==GameMode.Bomb?LeagueSize:3;
         public bool autoplay, testMode;
+        internal HarbourWalk stroll;
         public float liveStartedAt;
         RoundRecord current;
         Vector3 specVel; int specIndex;
@@ -95,11 +99,12 @@ namespace NeonSiege
             if (Arg("-neonCook") || Arg("-neonCookTest")) Mode = GameMode.Cook;
             if (Arg("-neonGrow") || Arg("-neonGrowTest")) Mode = GameMode.Grow;
             if (Arg("-neonRange") || Arg("-neonRangeTest")) Mode = GameMode.Range;
-            if (Arg("-neonTests") || Arg("-neonShots") || Arg("-neonMatchTest")) Mode = GameMode.Bomb;
+            if (Arg("-neonTests") || Arg("-neonShots") || Arg("-neonMatchTest") || Arg("-neonTwinWalk")) Mode = GameMode.Bomb;
             CookPot.Clear();
             testMode = Arg("-neonTests") || Arg("-neonShots") || Arg("-neonRangeTest");
             Interactable.All.Clear();
             DataTables.Load();   // V20：读取 StreamingAssets/Data 里的数值表
+            var beforeArena=UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects();
             arena = new GameObject("霓城 · 旧港夜市街区").AddComponent<Arena>();
             arena.Build();
             ArenaLightmaps.Apply(arena);   // 编辑器里烘焙好的全局光照
@@ -107,9 +112,15 @@ namespace NeonSiege
             LinkPlus.Dress(arena);         // V23 d：开大火旋钮 / 威化坡道点 / 酱料点（同样建在 Arena 层级外）
             V24.Dress(arena);              // V24：冰淇淋冰柜 / 爆米花机 / 巨型甜甜圈（同样建在 Arena 层级外）
             V26.DressMap(arena);           // V26：蒸笼门 / 北烤串巷细节（建在 Arena 层级外）
+            BerryMarket.Dress();
             V31.Dress(arena);              // V31：地面分区 / 灯串 / 夜市街具（建在 Arena 层级外）
             V33.Dress(arena);              // V33：楼面装饰（店面 / 遮阳棚 / 阳台 / 空调外机 / 招牌）
+            BerryMarket.Interior();
+            ToyStreet.Build(arena);
+            if(Harbour.I){Harbour.I.Finish(arena);Confection.Build(arena);MilkCloud.Dress(arena);}
             V30.Dress(arena);              // V30：监控道具 + 道具随机位置（记下原位、算候选点）
+            TwinWard.Prepare(arena,beforeArena,(Arg("-neonTests") && !Arg("-neonTwinsOnly"))
+                || (Arg("-neonShots") && !Arg("-neonTwinShots")) || Arg("-neonHarbourWalk"));
             GameSettings.Apply();
             Time.timeScale = 1;
             gameObject.AddComponent<Ambience>();
@@ -124,6 +135,8 @@ namespace NeonSiege
             gameObject.AddComponent<TuningPanel>(); gameObject.AddComponent<CombatHud>(); gameObject.AddComponent<RangeHud>();
             gameObject.AddComponent<LinkHud>();   // V22 第三期：联动提示 / 团队标记 / 敌方大招预警
             StartMatch();
+            if(!testMode && (Arg("-neonHarbourWalk")||Arg("-neonTwinWalk")))HarbourWalk.Open(this,Arg("-neonWalkCheck"));
+            if (!testMode && !autoplay) LogSession("boot");
         }
 
         System.Collections.IEnumerator VerifyGI()
@@ -136,7 +149,7 @@ namespace NeonSiege
         // ------------------------------------------------------------------ V17 第三阶段：美食大乱斗（6 人各自为战）
         public static GameMode Mode = GameMode.Bomb;
         public static bool FFA { get { return Mode == GameMode.FFA || Mode == GameMode.Grow; } }
-        public static string ModeName(GameMode m) { return m == GameMode.Bomb ? "3v3 蛋糕爆破" : m == GameMode.FFA ? "美食大乱斗" : m == GameMode.Cook ? "抢食大作战" : m == GameMode.Grow ? "吃货变大" : "靶场"; }
+        public static string ModeName(GameMode m) { return m == GameMode.Bomb ? "5v5 蛋糕爆破" : m == GameMode.FFA ? "美食大乱斗" : m == GameMode.Cook ? "抢食大作战" : m == GameMode.Grow ? "吃货变大" : "靶场"; }
         public const int CookTarget = 20, GrowTarget = 12;
         public const int FFATarget = 15; public const float FFATime = 300f, FFARespawn = 3f;
         readonly Dictionary<Fighter, int> ffaKills = new Dictionary<Fighter, int>(), ffaDeaths = new Dictionary<Fighter, int>();
@@ -148,26 +161,56 @@ namespace NeonSiege
         public Fighter FFALeader() { Fighter best = null; foreach (var f in fighters) if (best == null || FFAScore(f) > FFAScore(best)) best = f; return best; }
         static WeaponSpec RandomFoodGun() { var a = Config.Arsenal; return a[UnityEngine.Random.Range(1, a.Length)]; }
 
-        static readonly Vector3[] FFASpawns = {
+        internal static readonly Vector3[] FFASpawns = {
             new Vector3(-64, .05f, 14), new Vector3(-64, .05f, 40), new Vector3(-30, .05f, 39), new Vector3(1, .05f, 41), new Vector3(22, .05f, 41), new Vector3(-52, .05f, 4),
-            new Vector3(-20, .05f, 4.5f), new Vector3(10, .05f, 4), new Vector3(20, .05f, 9), new Vector3(16, .05f, -2), new Vector3(-64, .05f, -14), new Vector3(-64, .05f, -40),
+            new Vector3(-20, .05f, 7.75f), new Vector3(10, .05f, 4), new Vector3(20, .05f, 9), new Vector3(16, .05f, -2), new Vector3(-64, .05f, -14), new Vector3(-64, .05f, -40),
             new Vector3(-30, .05f, -40), new Vector3(22, .05f, -41), new Vector3(-21, .05f, 20), new Vector3(-33, .05f, -18), new Vector3(37, .05f, 34), new Vector3(37, .05f, -34),
             new Vector3(51, .05f, 0), new Vector3(-64, .05f, 0) };
+        // A baked navigation sample alone can land inside a stall or a shuffled prop.
+        internal static bool SoloSpawnClear(Vector3 at)
+        {
+            return !Physics.CheckCapsule(at + Vector3.up*.64f, at + Vector3.up*1.46f,
+                .48f, Physics.AllLayers, QueryTriggerInteraction.Ignore);
+        }
+
         Vector3 FFASpawnFor(Fighter who)
         {
             Vector3 best = FFASpawns[0]; float bestD = -1;
             foreach (var s in FFASpawns)
             {
+                if (!SoloSpawnClear(s)) continue;
                 float d = 999;
                 foreach (var f in fighters) if (f != who && f.alive) d = Mathf.Min(d, Vector3.Distance(f.transform.position, s));
                 d += UnityEngine.Random.value * 6f;
                 if (d > bestD) { bestD = d; best = s; }
             }
+            if (bestD < 0)
+                for (int i = 0; i < 10; i++)
+                {
+                    var fallback = arena.SpawnPoint(i < 5, i % 5);
+                    if (SoloSpawnClear(fallback)) return fallback;
+                }
             return best;
         }
         void RespawnFFA(Fighter f)
         {
-            f.Respawn(FFASpawnFor(f), UnityEngine.Random.Range(0, 360));
+            var at = FFASpawnFor(f);
+            float face = UnityEngine.Random.Range(0, 360);
+            if (f.human)
+            {
+                // Keep a random heading unless it would put a wall right in front of the camera.
+                var eye = at + Vector3.up * 1.62f;
+                float room = -1, first = face;
+                for (int i = 0; i < 8; i++)
+                {
+                    float angle = first + 45 * i;
+                    var dir = Quaternion.Euler(0, angle, 0) * Vector3.forward;
+                    if (!Physics.SphereCast(eye, .24f, dir, out var hit, 5f, Physics.AllLayers, QueryTriggerInteraction.Ignore))
+                    { face = angle; break; }
+                    if (hit.distance > room) { room = hit.distance; face = angle; }
+                }
+            }
+            f.Respawn(at, face % 360);
             f.Equip(RandomFoodGun());
             ffaRespawnAt.Remove(f);
         }
@@ -243,10 +286,10 @@ namespace NeonSiege
                 for (int i = 0; i < 6; i++) Spawn(i, i == 0 && !autoplay, all[i], 0);
                 return;
             }
-            var blueRoles = new[] { Role.Falcon, Role.Rivet, Role.Raven };
+            var blueRoles = new[] { Role.Falcon, Role.Rivet, Role.Raven, Role.Ironwall, Role.Ember };
             var redRoles = PickRoles(new List<Role>());
-            for (int i = 0; i < 3; i++) Spawn(0, i == 0 && !autoplay, blueRoles[i], i);
-            for (int i = 0; i < 3; i++) Spawn(1, false, redRoles[i], i);
+            for (int i = 0; i < TeamSize; i++) Spawn(0, i == 0 && !autoplay, blueRoles[i], i);
+            for (int i = 0; i < TeamSize; i++) Spawn(1, false, redRoles[i], i);
         }
 
         static Role[] PickRoles(List<Role> taken)
@@ -254,7 +297,7 @@ namespace NeonSiege
             var pool = new List<Role>();
             foreach (Role r in Enum.GetValues(typeof(Role))) if (!taken.Contains(r)) pool.Add(r);
             for (int i = 0; i < pool.Count; i++) { int j = UnityEngine.Random.Range(i, pool.Count); var t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
-            return pool.GetRange(0, Mathf.Min(3, pool.Count)).ToArray();
+            return pool.GetRange(0, Mathf.Min(TeamSize, pool.Count)).ToArray();
         }
 
         void Spawn(int team, bool human, Role role, int slot)
@@ -271,6 +314,7 @@ namespace NeonSiege
         // ------------------------------------------------------------------ flow
         public void StartMatch()
         {
+            if(ToonAssets.Available) menu.Begin();
             roundsWon[0] = roundsWon[1] = 0; round = 0; records.Clear(); ffaKills.Clear(); ffaDeaths.Clear(); ffaRespawnAt.Clear();
             if (ToonAssets.Available) foreach (var f in fighters) f.Food.ResetMatch();
             foreach (var f in fighters) { f.matchStats.Clear(); f.credits = Config.StartCredits; f.lossStreak = 0; f.weapon = null; f.alive = false; }
@@ -286,10 +330,11 @@ namespace NeonSiege
             V24.NewRound();                   // V24：每回合随机风向、清掉联动计数
             if (FFA)
             {
+                arena.SetSpawnBarriers(false);
+                Physics.SyncTransforms();
                 foreach (var f in fighters) { f.alive = false; RespawnFFA(f); }
                 BombCarrier = null; bomb = BombState.Carried;
                 phase = Phase.Prep; phaseTimer = autoplay ? 1f : 4f; roundClock = Mode == GameMode.Grow ? (autoplay ? 120f : 180f) : autoplay ? 150f : FFATime;
-                arena.SetSpawnBarriers(false);
                 current = new RoundRecord { round = round, attackers = 0 };
                 if (ui != null) ui.OnPrep();
                 Feed(Mode == GameMode.Grow ? "吃货变大 · 吃零食和击杀让你变大，时间到时最大的人获胜" : "美食大乱斗 · 6 人各自为战 · 先到 " + FFATarget + " 杀获胜", new Color(1f, .7f, .9f));
@@ -323,6 +368,8 @@ namespace NeonSiege
             foreach (var f in fighters)
             {
                 bool att = f.team == AttackingTeam;
+                f.revived41=false;
+                if(ToonAssets.Available)f.Food.ult=Mathf.Max(f.Food.ult,round<=1?.34f:.22f);
                 f.Respawn(arena.SpawnPoint(att, f.slot), att ? 90 : -90);
             }
             ResetBomb();
@@ -355,7 +402,7 @@ namespace NeonSiege
 
         // V24 修复：两队电脑强度配对抽取。每个位置抽一个准度，两队同位置的电脑拿同一个值（再左右各 ±0.02 抖动），
         // 同位置两边完全一样，两队电脑平均准度相等；以前每个电脑在 Bot.Start 里各自随机，两队平均能差 0.1+，比分一边倒。
-        public static readonly float[] PairedAccuracy = { .55f, .55f, .55f };
+        public static readonly float[] PairedAccuracy = { .55f, .55f, .55f, .55f, .55f };
         public void BalanceBotSkill()
         {
             if (round == 1)
@@ -363,7 +410,7 @@ namespace NeonSiege
             foreach (var f in fighters)
             {
                 if (f.human || !f.TryGetComponent(out Bot b)) continue;
-                b.accuracy = PairedAccuracy[Mathf.Clamp(f.slot, 0, 2)];
+                b.accuracy = PairedAccuracy[Mathf.Clamp(f.slot, 0, PairedAccuracy.Length-1)];
             }
         }
         public static float TeamAccuracy(int team)
@@ -379,7 +426,8 @@ namespace NeonSiege
             if (bombObject != null) Destroy(bombObject.gameObject);
             bomb = BombState.Carried; plantedSite = -1; plantProgress = defuseProgress = 0; planter = defuser = null; bombTimer = Config.BombTimer;
             var atts = fighters.FindAll(f => f.team == AttackingTeam);
-            BombCarrier = atts[UnityEngine.Random.Range(0, atts.Count)];
+            BombCarrier = atts[TwinWard.Active ? (round-1)%atts.Count : UnityEngine.Random.Range(0, atts.Count)];
+            if(TwinWard.Active)TwinOrders.Begin(this);
         }
 
         void RerollBots()
@@ -419,11 +467,12 @@ namespace NeonSiege
             switch (phase)
             {
                 case Phase.Prep:
+                    if(ui && ui.PickingFirst) break;
                     phaseTimer -= dt;
                     if (phaseTimer <= 0) GoLive();
                     break;
                 case Phase.Live:
-                    TickLive(dt);
+                    if (!stroll && !Tutorial.Active) TickLive(dt);
                     break;
                 case Phase.RoundEnd:
                     phaseTimer -= dt;
@@ -480,6 +529,7 @@ namespace NeonSiege
                         }
             }
             foreach (var f in fighters) if (f.alive && Arena.SiteAt(f.transform.position) >= 0) f.stats.captureTime += dt;
+            if(TwinWard.Active)TwinOrders.Tick(this);
             MapTelemetryTick();
         }
 
@@ -493,7 +543,7 @@ namespace NeonSiege
         // 门 / 卷帘门 / 蒸笼门 / 墙洞 3 m 内
         public bool NearDoor(Vector3 p, float r = 3f)
         {
-            if (arena == null) return false;
+            if (arena == null || TwinWard.Active) return false;
             foreach (var s in arena.shutters) if (s != null && FlatDistance(s.transform.position, p) < r + (s.gate ? 1.5f : .5f)) return true;
             foreach (var d in arena.doors) if (d != null && FlatDistance(d.transform.position, p) < r) return true;
             foreach (var d in arena.destructibles) if (d != null && d.name.Contains("墙洞") && FlatDistance(d.transform.position, p) < r) return true;
@@ -534,7 +584,7 @@ namespace NeonSiege
         // Called every frame from Fighter.HandleUse. Returns true when the bomb consumed the E key.
         public bool BombAction(Fighter f, bool held, float dt)
         {
-            if (phase != Phase.Live || !f.alive) { Cancel(f); return false; }
+            if (phase != Phase.Live || !f.alive || Time.time<f.staggerUntil) { Cancel(f); return false; }
             if (bomb == BombState.Planted && f.team == DefendingTeam && held && Vector3.Distance(f.transform.position, bombPos) <= Config.DefuseRange)
             {
                 if (defuser != null && defuser != f && defuser.alive && defuser.bombBusy) return false;
@@ -557,7 +607,7 @@ namespace NeonSiege
             return false;
         }
 
-        void Cancel(Fighter f)
+        internal void Cancel(Fighter f)
         {
             if (f == planter) { planter = null; plantProgress = 0; }
             if (f == defuser) { defuser = null; defuseProgress = 0; }
@@ -717,6 +767,7 @@ namespace NeonSiege
                     Debug.Log("NEON_ROUNDEND r" + round + " " + (f.team == AttackingTeam ? "攻" : "守") + " " + f.Hero.name + " alive=" + f.alive + " pos=" + f.transform.position.ToString("F0") + " route=" + f.routeName + " carrier=" + (BombCarrier == f));
             foreach (var f in fighters) { f.bombBusy = false; }
             if (current.plantSite == "-") foreach (var f in fighters) if (f.alive && f.team == AttackingTeam && NearDoor(f.transform.position)) current.doorEnd++;   // 只统计没下包的回合（下包后守在门边是战术位置）
+            if(TwinWard.Active && autoplay)TwinOrders.End(this);
             current.winner = winner; current.reason = reason; current.duration = Time.time - liveStartedAt;
             var routes = new StringBuilder();
             foreach (var f in fighters)
@@ -769,6 +820,7 @@ namespace NeonSiege
         // ------------------------------------------------------------------ spectator camera
         void LateUpdate()
         {
+            if (player && ToonAssets.Available) player.sugar.Audio();
             if (eliminationCheck) { eliminationCheck = false; CheckElimination(); }
             if (player == null || player.cam == null)
             {

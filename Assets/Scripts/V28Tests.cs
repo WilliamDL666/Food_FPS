@@ -218,6 +218,29 @@ namespace NeonSiege
                 yield return Grab(System.IO.Path.Combine(dir, n++ + "_fp_" + id.Replace("-", "") + ".png"));
             }
             // 动作瞬间
+            if(System.Environment.CommandLine.Contains("-neonToys"))
+            {
+                Place(p,new Vector3(-52.9f,.05f,3.72f),94);
+                p.pitch=-1.1f;
+                p.Equip(Gun("DMR-3"));
+                yield return new WaitForSeconds(1.15f);
+                yield return Grab(System.IO.Path.Combine(dir,"231_toy_view.png"));
+                p.botAim=true;
+                yield return new WaitForSeconds(.68f);
+                yield return Grab(System.IO.Path.Combine(dir,"232_toy_zoom.png"));
+                p.botAim=false;
+                yield return new WaitForSeconds(.28f);
+                Place(p,new Vector3(-38f,.05f,3.65f),96);
+                p.pitch=2f;
+                var stage=new Vector3(-31.8f,.05f,4.55f);
+                for(int j=-1;j<=1;j++)RiceWall.Spawn(stage+Vector3.forward*2.5f*j,90,p);
+                var clouds=new GameObject("糖云取景");
+                clouds.transform.position=new Vector3(-32,.1f,-.26f);
+                ToyPop.Cloud(clouds.transform);
+                yield return new WaitForSeconds(.46f);
+                yield return Grab(System.IO.Path.Combine(dir,"233_toy_effect.png"));
+                yield break;
+            }
             IEnumerator ReloadAt(string id, float at, string name)
             {
                 var w = Gun(id); p.Equip(w); yield return new WaitForSeconds(w.drawTime + .25f);

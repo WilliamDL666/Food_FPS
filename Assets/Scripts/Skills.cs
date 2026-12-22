@@ -31,11 +31,13 @@ namespace NeonSiege
 
         public static bool CanUse(Fighter f)
         {
-            return f.alive && f.skillCharges > 0 && Match.I.CanAct && !f.Dashing && f.usingInteract == null && !f.bombBusy;
+            return f.alive && !f.Silenced && f.skillCharges > 0 && Match.I.CanAct && !f.Dashing && f.usingInteract == null && !f.bombBusy;
         }
 
         public static void ClearRound()
         {
+            ParadeBurst.Clear();
+            Signature.Clear();
             foreach (var o in spawned) if (o != null) Object.Destroy(o);
             spawned.Clear();
             foreach (var p in previews.Values) DestroyPreview(p);
@@ -190,6 +192,16 @@ namespace NeonSiege
                 case Role.Raven: ShootArrow(f, f.human ? ArrowVelocity(f) : ArrowVelocityTo(f.Eye, target)); break;
                 case Role.Ember: Throw(f, f.human ? ThrowVelocity(f, 15f) : VelocityTo(f.Eye, target, 32f), false); break;
                 case Role.Phantom: SpawnNoise(f, f.human ? target : GroundAt(target)); break;
+            }
+            if(Food)
+            {
+                if(f.role==Role.Falcon)
+                {
+                    var cap=new GameObject("可乐瓶盖").transform;
+                    cap.SetPositionAndRotation(f.Chest,f.transform.rotation);
+                    SugarAct.Attach(cap,Role.Falcon);
+                }
+                ParadeBurst.Accent(f,false);
             }
             SkillHand.Play(f, f.role);   // V23：第一人称左手动作（时长 ≤ 现有锁定时间，不新增不能开火的时间）
             f.skillCharges--; f.stats.skillUses++;
@@ -474,6 +486,7 @@ namespace NeonSiege
             spawned.Add(go);
             if (Food)
             {
+                ToyPop.Cloud(go.transform);
                 Sfx.Play("food_marsh_puff", point, 1f, 1f, 1f, 45f); Sfx.Play("food_poprock_loop", point, .7f, 1f, 1f, 45f);   // V23："噗"地膨出 + 跳跳糖噼啪（45 m 不变）
                 Fx.Tracer(f.Eye + f.transform.right * -.25f + Vector3.down * .2f, point + Vector3.up * .5f, Marsh, .05f);   // 左手甩出去的一条糖丝
                 SkillFx2.Pop("棉花糖迷雾", point + Vector3.up * .05f, Vector3.up, Marsh, .9f);
@@ -646,6 +659,7 @@ namespace NeonSiege
                 {
                     foreach (var c in wafer.GetComponentsInChildren<Collider>()) Destroy(c);
                     Arena.Fit(wafer, Vector3.one); wafer.name = "威化";
+                    if(Harbour.I){wafer.SetActive(false);SugarAct.Attach(visual,Role.Rivet);}
                     wafer.transform.SetParent(visual, false); wafer.transform.localPosition = new Vector3(0, -.5f, 0);
                     visual.GetComponent<Renderer>().enabled = false;
                 }
@@ -826,6 +840,7 @@ namespace NeonSiege
             if (Skills.Food)
             {
                 // V21：焦糖布丁盾 —— 面板沿用原来的半透明材质（双方都能隔着盾看到人，透明度不变），只换成布丁色 + 顶上一层焦糖
+                if(Harbour.I&&!docked){panel.GetComponent<Renderer>().enabled=false;SugarAct.Attach(panel.transform,Role.Ironwall);}
                 panel.name = "布丁面板"; jiggle = panel.transform; jiggleBase = panel.transform.localScale;
                 var top = GameObject.CreatePrimitive(PrimitiveType.Cube); Destroy(top.GetComponent<Collider>()); top.name = "焦糖层";
                 top.transform.SetParent(transform, false); top.transform.localPosition = new Vector3(0, hgt + .04f, 0); top.transform.localScale = new Vector3(w, docked ? .22f : .1f, docked ? .4f : .16f);
@@ -977,6 +992,7 @@ namespace NeonSiege
         public void Init(Fighter f, Vector3 p, Vector3 n)
         {
             owner = f; landed = Time.time; transform.position = p; normal = n;
+            SugarAct.Attach(transform,Role.Raven);
             var col = gameObject.AddComponent<SphereCollider>(); col.radius = transform.localScale.x < .9f ? .8f : .35f; // legacy scaled test primitive vs arrow
             lamp = new GameObject("信标灯").AddComponent<Light>(); lamp.transform.SetParent(transform, false);
             lamp.transform.position = p + n * .3f; lamp.type = LightType.Point; lamp.color = ScanColor; lamp.range = 5; lamp.intensity = 2;
@@ -1122,6 +1138,7 @@ namespace NeonSiege
             // V21：播报只写"纸杯"，不写"蛋糕爆炸"，免得和爆破目标生日蛋糕混淆；红色预警圈不变
             Match.I.Feed(Skills.Food ? "⚠ " + Config.TeamName(f.team) + " 焚芯 的点火纸杯 · 听到滋滋声快跑！" : "⚠ " + Config.TeamName(f.team) + " 焚芯 定向爆破预警！");
             if (Skills.Food && transform.Find("纸杯") == null) Skills.CupcakeLook(transform);
+            SugarAct.Attach(transform,Role.Ember);
             var hp0 = Match.I.player; if (hp0 != null && hp0.team != f.team && Vector3.Distance(hp0.transform.position, p) < Config.BlastRadius + 3f) FoodTips.Trigger("enemy_cupcake");
             fill = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(fill.GetComponent<Collider>());
             fill.transform.position = Skills.GroundAt(p) + Vector3.up * .04f; fill.transform.localScale = new Vector3(.1f, .005f, .1f);
@@ -1291,6 +1308,7 @@ namespace NeonSiege
         public readonly HashSet<Object> candyDone = new HashSet<Object>(); float candyAt;   // V22 第三期：本团迷雾已经和哪些蒸汽源做过棉花糖蒸汽
         public float EndsAt { get { return born + Config.NoiseLife; } }
         static readonly Dictionary<Fighter, Fighter> protector = new Dictionary<Fighter, Fighter>();
+        internal static void ResetRoster() => protector.Clear();
         public static readonly List<NoiseField> Live = new List<NoiseField>();
         void OnEnable() { Live.Add(this); }
         void OnDisable() { Live.Remove(this); }
@@ -1315,11 +1333,12 @@ namespace NeonSiege
             mat.SetColor("_Color", Base * .6f);
             dome.GetComponent<Renderer>().sharedMaterial = mat;
             dome.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if(Harbour.I){dome.GetComponent<Renderer>().enabled=false;SugarAct.Attach(transform,Role.Phantom);}
             var ring = new GameObject("噪幕边界").AddComponent<LineRenderer>(); ring.transform.SetParent(transform);
             ring.material = Fx.Pastel ? Fx.LineMat : Fx.Additive; ring.startWidth = ring.endWidth = .1f; ring.startColor = ring.endColor = Skills.Food ? Skills.Marsh : new Color(.85f, .35f, 1f);
             Skills.Circle(ring, transform.position, Config.NoiseRadius);
             var font = Resources.Load<Font>("NotoSansSC");
-            for (int i = 0; i < 14; i++)
+            for (int i = 0; i < (Harbour.I?0:14); i++)
             {
                 var g = new GameObject("乱码"); g.transform.SetParent(transform, false);
                 Vector2 rp = Random.insideUnitCircle * Config.NoiseRadius * .85f;

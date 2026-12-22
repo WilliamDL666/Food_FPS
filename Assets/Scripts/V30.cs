@@ -18,7 +18,7 @@ namespace NeonSiege
         public static float PickRange = 1.4f, PlaceReach = 3.5f, BotCamDetour = 14f;
         public static bool ShuffleOn = true;              // 测试模式下自动关（测试按需手动调 Shuffle）
 
-        public static bool On { get { return ToonAssets.Available; } }
+        public static bool On { get { return ToonAssets.Available && !TwinWard.Active; } }
         public static bool TeamMode { get { return Match.Mode == GameMode.Bomb || Match.Mode == GameMode.Cook; } }
         public static bool CamsOn { get { return On && TeamMode; } }
         static bool Auto { get { return Match.I != null && !Match.I.testMode; } }
@@ -146,19 +146,36 @@ namespace NeonSiege
         }
 
         public static System.Random Rng = new System.Random();
-        // 每个道具从自己的候选点里随机挑一个，和已经摆好的保持间距；挑不到就回原位
+        // 先按原组间距随机放置。为未排到的道具保留原位，空间紧张时选择剩余净空最大的合法候选。
+        const float ProtectedGap=.95f;
         public static int Shuffle()
         {
             if (Slots.Count == 0) return 0;
             int moved = 0; var placed = new List<Vector3>();
             var order = new List<Slot>(Slots); for (int i = order.Count - 1; i > 0; i--) { int j = Rng.Next(i + 1); var tmp = order[i]; order[i] = order[j]; order[j] = tmp; }
-            foreach (var s in order)
+            for(int slotIndex=0;slotIndex<order.Count;slotIndex++)
             {
+                var s=order[slotIndex];
                 if (s.t == null) continue;
                 var idx = new List<int>(); for (int i = 0; i < s.cand.Count; i++) idx.Add(i);
                 for (int i = idx.Count - 1; i > 0; i--) { int j = Rng.Next(i + 1); int tmp = idx[i]; idx[i] = idx[j]; idx[j] = tmp; }
-                int pick = 0;
-                foreach (int i in idx) { bool ok = true; foreach (var q in placed) if (Links.Flat(q, s.cand[i]) < s.gap) { ok = false; break; } if (ok) { pick = i; break; } }
+                int pick=0;
+                float best=-1;
+                foreach(int i in idx)
+                {
+                    var candidate=s.cand[i];
+                    float clearance=float.PositiveInfinity;
+                    foreach(var q in placed)clearance=Mathf.Min(clearance,Links.Flat(q,candidate));
+                    bool reserved=false;
+                    for(int k=slotIndex+1;k<order.Count;k++)
+                    {
+                        var pending=order[k];
+                        if(pending.t && Links.Flat(pending.home,candidate)<ProtectedGap){reserved=true;break;}
+                    }
+                    if(reserved)continue;
+                    if(clearance>=s.gap){pick=i;break;}
+                    if(clearance>best){best=clearance;pick=i;}
+                }
                 if (Links.Flat(s.t.position, s.cand[pick]) > .3f) moved++;
                 s.t.SetPositionAndRotation(s.cand[pick], s.rot[pick]); placed.Add(s.cand[pick]);
             }
@@ -211,7 +228,7 @@ namespace NeonSiege
         public static void ClearCams()
         {
             foreach (var c in PlacedCams) if (c != null) { if (Arena.I != null) Arena.I.cams.Remove(c); Object.Destroy(c.gameObject); }
-            PlacedCams.Clear(); Carrying.Clear();
+            PlacedCams.Clear(); Carrying.Clear(); stillSince.Clear();
             foreach (var p in CamPickup.Live.ToArray()) if (p != null) Object.Destroy(p.gameObject);
             CamPickup.Live.Clear();
         }
@@ -288,7 +305,7 @@ namespace NeonSiege
                 var f = kv.Key;
                 if (f == null) { Carrying.Remove(f); continue; }
                 if (!f.alive) { Carrying.Remove(f); CamPickup.Spawn(Skills.GroundAt(f.transform.position + Vector3.up)); Dropped++; Log("drop " + f.Hero.name); continue; }
-                if (f.human && !f.scripted) continue;
+                if (f.human && (!f.scripted || Tutorial.Active)) continue; // 训练营由玩家完成放置，脚本练习也不代放。
                 if (m.phase != Phase.Live) continue;
                 // 电脑：停下来架枪 1.5 s 或者带了 15 s 就放；守方朝自己看的方向，攻方（爆破）朝身后看着屁股
                 if (f.velocity.magnitude > .6f) stillSince[f] = Time.time;
@@ -323,7 +340,7 @@ namespace NeonSiege
             var go = new GameObject("监控道具"); go.transform.position = at + Vector3.up * .05f;
             var p = go.AddComponent<CamPickup>(); p.born = Time.time;
             var holder = new GameObject("模型").transform; holder.SetParent(go.transform, false); holder.localPosition = Vector3.up * .55f;
-            Material M(Color c) { var m = new Material(Shader.Find("Standard")); m.color = c; m.SetFloat("_Glossiness", .75f); return m; }
+            Material M(Color c) => V31.Solid(c, .75f);
             GameObject Part(PrimitiveType t, Vector3 lp, Vector3 s, Material m) { var o = GameObject.CreatePrimitive(t); Destroy(o.GetComponent<Collider>()); o.transform.SetParent(holder, false); o.transform.localPosition = lp; o.transform.localScale = s; o.GetComponent<Renderer>().sharedMaterial = m; return o; }
             Part(PrimitiveType.Sphere, Vector3.zero, Vector3.one * .42f, M(new Color(1f, .97f, .94f)));                       // 糖球眼
             Part(PrimitiveType.Sphere, new Vector3(0, 0, .17f), new Vector3(.22f, .22f, .1f), M(new Color(1f, .25f, .4f)));   // 虹膜
@@ -385,11 +402,10 @@ namespace NeonSiege
                 var r = new Rect(s.x - 80, Screen.height - s.y - 14, 160, 28);
                 if (Candy.On) Candy.Outline(r, "监控道具", st, new Color(1f, .7f, .88f), 1.3f); else GUI.Label(r, "监控道具", st);
             }
-            if (p.alive && V30.Has(p))
+            if (!Candy.On && p.alive && V30.Has(p))
             {
                 var r = new Rect(Screen.width / 2f - 150, Screen.height - 150, 300, 34);
-                if (Candy.On) { Candy.Card(r, 17); Candy.Txt(r, "监控 ×1 · 按 6 放置", st, new Color(1f, .7f, .88f)); }
-                else GUI.Label(r, "监控 ×1 · 按 6 放置", st);
+                GUI.Label(r, "监控 ×1 · 按 6 放置", st);
             }
         }
     }

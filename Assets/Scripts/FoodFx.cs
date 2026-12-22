@@ -125,12 +125,13 @@ namespace NeonSiege
     public class FoodGunAnim : MonoBehaviour
     {
         public Fighter owner;
+        internal ParadeDrum drum;
         public Transform tea, spin; public Transform[] haws;
         Vector3 baseScale, teaScale; int lastShots = -1; float squashT = 9f, spinSpeed;
 
         void Start() { baseScale = transform.localScale; if (tea != null) teaScale = tea.localScale; }
 
-        public void OnShot() { squashT = 0; spinSpeed = Mathf.Min(spinSpeed + 500f, 1400f); }
+        public void OnShot() { if(drum)drum.Pulse(); squashT = 0; spinSpeed = Mathf.Min(spinSpeed + 500f, 1400f); }
 
         void Update()
         {
@@ -146,6 +147,7 @@ namespace NeonSiege
                     for (int i = 0; i < haws.Length; i++) if (haws[i] != null) haws[i].gameObject.SetActive(i >= haws.Length - show);
                 }
             }
+            if(drum)drum.Step(Time.deltaTime);
             if (spin != null) { spin.Rotate(0, 0, spinSpeed * Time.deltaTime, Space.Self); spinSpeed = Mathf.MoveTowards(spinSpeed, 0, Time.deltaTime * 900f); }
             squashT += Time.deltaTime;
             float s = Mathf.Exp(-squashT * 14f) * Mathf.Cos(squashT * 38f);

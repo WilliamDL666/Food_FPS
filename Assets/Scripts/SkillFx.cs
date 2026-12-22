@@ -355,6 +355,7 @@ namespace NeonSiege
         public static void Cast(Fighter f, Vector3 ground)
         {
             if (f == null || !Skills.Food) return;
+            ParadeBurst.Finale(f,ground);
             LastCast = f.role.ToString(); LastCastAt = Time.time; Casts++;
             Vector3 at = f.transform.position;
             switch (f.role)

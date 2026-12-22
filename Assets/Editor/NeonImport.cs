@@ -50,6 +50,15 @@ public class NeonImport : AssetPostprocessor
             importer.wrapModeU = TextureWrapMode.Repeat;
             importer.wrapModeV = TextureWrapMode.Clamp;
         }
+        if (assetPath.StartsWith("Assets/Resources/Toon/Playset/"))
+        {
+            importer.npotScale = TextureImporterNPOTScale.None;
+            importer.alphaIsTransparency = true;
+            importer.mipmapEnabled = false;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.maxTextureSize = 2048;
+        }
         if (assetPath.Contains("/Textures/")) importer.maxTextureSize = 1024;
         if (assetPath.Contains("/FPSRaw/"))
         {

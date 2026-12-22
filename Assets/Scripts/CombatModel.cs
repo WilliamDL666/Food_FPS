@@ -519,7 +519,7 @@ namespace NeonSiege
         {
             float cx = W / 2, cy = H / 2;
             Vector2 c = new Vector2(cx, cy + BandY + ArcR);
-            float a = StaminaAlpha(p); var st = StaminaState(p);
+            float a = Candy.On && !GameSettings.ClassicStamina ? 0 : StaminaAlpha(p); var st = StaminaState(p);
             if (a > .01f)
             {
                 float frac = Mathf.Clamp01(p.stamina / Tune.StaminaMax), tick = Mathf.Clamp01(Tune.ExhaustRecover / Tune.StaminaMax);
@@ -739,9 +739,14 @@ namespace NeonSiege
             tw.font = font; if (font != null) tw.GetComponent<MeshRenderer>().sharedMaterial = Arena.WorldText(font); tw.text = "25cm 薄墙（测穿墙）"; tw.anchor = TextAnchor.MiddleCenter; tw.fontSize = 48; tw.characterSize = .05f; tw.color = new Color(.5f, .35f, .2f);
         }
 
+        internal static void Leave()
+        {
+            Lanes.Clear(); Spray.Clear(); LastHit=null; ClassShift=0;
+            if (root) root.SetActive(false);
+        }
         public static void Setup(Match m)
         {
-            Build(); Lanes.Clear();
+            Build(); root.SetActive(true); Lanes.Clear();
             var p = m.player;
             int k = 0;
             foreach (var f in m.fighters)
@@ -819,7 +824,7 @@ namespace NeonSiege
         static GUIStyle lab, head;
         void OnGUI()
         {
-            var m = Match.I; if (m == null || Match.Mode != GameMode.Range || TuningPanel.Open) return;
+            var m = Match.I; if (m == null || Match.Mode != GameMode.Range || Tutorial.Active || TuningPanel.Open) return;
             if (m.ui != null && !m.ui.Started && !m.autoplay && !m.testMode) return;
             if (lab == null) { var font = Resources.Load<Font>("NotoSansSC"); lab = new GUIStyle(GUI.skin.label) { font = font, fontSize = 13, normal = { textColor = Color.white } }; head = new GUIStyle(lab) { fontSize = 16, fontStyle = FontStyle.Bold, normal = { textColor = new Color(1f, .8f, .4f) } }; }
             float s = Mathf.Clamp(Screen.height / 1080f, .7f, 1.6f); GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1));

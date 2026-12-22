@@ -27,9 +27,9 @@ namespace NeonSiege
             F(-56, -36, -10, Vector3.forward, 13, "主街"); F(-30, Arena.LinkX0, -10, Vector3.forward, 15, "主街"); F(Arena.LinkX1, 14, -10, Vector3.forward, 15, "主街");
             // 南北长街两侧
             F(-56, -24, 30, Vector3.forward, 14, "北街"); F(-18, Arena.LinkX0, 30, Vector3.forward, 16, "北街"); F(Arena.LinkX1, 14, 30, Vector3.forward, 16, "北街");
-            F(-70, 70, 50, Vector3.back, 20, "北街");
+            F(-70, 70, Harbour.I?60:50, Vector3.back, 20, "北街");
             F(-56, -36, -30, Vector3.back, 13, "南街"); F(-30, Arena.LinkX0, -30, Vector3.back, 15, "南街"); F(Arena.LinkX1, 14, -30, Vector3.back, 15, "南街");
-            F(-70, 70, -50, Vector3.forward, 20, "南街");
+            F(-70, 70, Harbour.I?-60:-50, Vector3.forward, 20, "南街");
             int seed = 0;
             foreach (var f in faces) Dress(f, ref seed);
             Debug.Log("NEON_V33 placed=" + Placed + " skipped=" + Skipped);
@@ -48,11 +48,13 @@ namespace NeonSiege
                 if (seed % 2 == 0) Mount("Awning", baseP + Vector3.up * 2.95f, f.normal, new Vector3(3f, 0, 0), true);
                 else Sign(baseP + Vector3.up * 3.3f, f.normal, ShopNames[rng.Next(ShopNames.Length)], SignCols[rng.Next(SignCols.Length)]);
                 // 二楼以上：阳台 / 空调 / 灯笼（7 m 以上，避开 V32 二楼窗）
+                if (f.h > 11) BerryMarket.UpperWindow(baseP + Vector3.up * (f.h - 2.65f), f.normal);
+                if (f.h >= 16 && k > 38) BerryMarket.UpperWindow(baseP + Vector3.up * (f.h - 5.22f), f.normal);
                 float y1 = 7.6f + (k % 3) * .4f;
                 if (k < 35 && f.h > 10) Mount("Balcony", baseP + Vector3.up * y1, f.normal, new Vector3(2.8f, 0, 0), false);
                 else if (k < 70) Mount("ACUnit", baseP + Vector3.up * (y1 + .3f) + Side(f) * (rng.Next(2) == 0 ? -.8f : .8f), f.normal, new Vector3(.9f, 0, 0), false);
                 if (k % 4 == 0) Mount("Lantern", baseP + Vector3.up * 4.1f + f.normal * .9f, f.normal, new Vector3(0, .6f, 0), false, hang: true);
-                if (k > 85 && f.h > 12) Mount("ACUnit", baseP + Vector3.up * (f.h - 3.2f), f.normal, new Vector3(.9f, 0, 0), false);
+                if (k > 85 && f.h > 12 && BerryMarket.Root == null) Mount("ACUnit", baseP + Vector3.up * (f.h - 3.2f), f.normal, new Vector3(.9f, 0, 0), false);
             }
             // 顶上一条霓虹灯带（每面墙一条，发光，不占实时灯）
             float len = f.a1 - f.a0 - 1f; Vector3 c = f.alongX ? new Vector3((f.a0 + f.a1) / 2, f.h - .6f, f.plane) : new Vector3(f.plane, f.h - .6f, (f.a0 + f.a1) / 2);
@@ -87,6 +89,8 @@ namespace NeonSiege
         {
             Vector3 probe = wallPoint + normal * .3f;
             if (Physics.CheckBox(probe, new Vector3(1.1f, .35f, .2f), Quaternion.LookRotation(normal), ~0, QueryTriggerInteraction.Ignore)) { Skipped++; return; }
+            if (BerryMarket.Marquee(Root.transform, wallPoint + normal * .08f, normal, text, Mathf.Abs(Mathf.RoundToInt(wallPoint.x + wallPoint.z)) % 3))
+            { Placed++; return; }
             var holder = new GameObject("店招 · " + text); holder.transform.SetParent(Root.transform, false);
             holder.transform.position = wallPoint + normal * .08f; holder.transform.rotation = Quaternion.LookRotation(normal);
             var bg = GameObject.CreatePrimitive(PrimitiveType.Cube); Object.Destroy(bg.GetComponent<Collider>()); bg.transform.SetParent(holder.transform, false);

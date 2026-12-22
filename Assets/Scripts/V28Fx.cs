@@ -151,6 +151,7 @@ namespace NeonSiege
             pop.gameObject.AddComponent<V28Pop>().life = .16f;
             if (ring) V28Fx.RingAt(at, normal, c, size * 2.4f, .5f);
             if (dots > 0) Fx.Burst(at + normal * .1f, normal, c, dots, 3.6f, .11f, .55f, .9f);
+            ParadeBurst.PopAt(tag,at);
             Pops++; Tags.Add(tag); Last = tag;
         }
     }

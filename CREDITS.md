@@ -1,4 +1,52 @@
-# 资源来源（均为 CC0 公共领域授权，可商用，署名非必须）
+# 资源来源
+
+## V42.1 草莓外带盒
+
+使用项目内几何函数在 Blender 5.3 建模。分件的轴心与游戏中合盖动作一致。可编辑文件在 production/Twin42/草莓外带盒.blend，制作脚本为 Tools/blender_takeout.py。
+
+## V42 双环街区
+
+- 根据玩家提供的玩具甜品街参考图，在 Blender 里重建蛋糕铺、奶茶铺、夹心桥、钟塔、汽水港和巧克力工厂。可编辑场景位于 `production/Twin42/双环街区.blend`。本次使用项目内几何函数、顶点色、手写材质和程序布景，参考图没有贴进游戏。
+- `Tools/blender_twins.py` 和 `Tools/twin42_sweets.py` 生成街景，`Tools/twin42_layout.py` 与 `Tools/twin42_display.py` 定义布局，`Tools/twin42_map.py` 绘制地图和补给徽章。新场景沿用项目已有的玩具模型、角色、字体和声音，来源见下文。
+
+## V40 莓果夜市
+
+- 场景、载具、技能与机关采用本项目新建的 Blender 网格。按玩家确认的甜品玩具风格制作。可编辑布景在 `production/Harbour40/SodaHarbour.blend`。生成脚本 `Tools/blender_harbour.py` 复用本项目的基础几何生成函数。48 份 H40 网格使用顶点色和局部遮蔽，在 Unity 中组合。
+- `Tools/synth_harbour.py` 在本地生成 9 个音效，涵盖铃声、滑行、折叠、节拍、发条、果冻、锅具和糖雾。原角色、原有音乐和字体的来源见下文。
+
+## V39 七味巡游
+
+Blender 5.3 和 Blender MCP 制作七组壳体、七组侧饰、独立三色转筒以及六个角色徽记。生成脚本为 `Tools/blender_parade.py`。原有甜品和吊牌、卡通手套、UI 贴纸、音频与基础素材沿用下列来源。角色彩带和星光由 Unity 运行时生成。
+
+## V38 珍珠摇滚
+
+七套甜品玩具沿用项目里的软胶外壳。30 个独立的近景配件由 Blender 5.3 和 Blender MCP 制作。用 `Tools/blender_treats.py` 可以重建网格与顶点颜色。杯壁与茶面、景深效果、配料运动均在 Unity 运行时完成。
+
+`Tools/synth_treats_v38.py` 直接合成八段原创音效，包含拿起玩具的轻响及七种甜品声。没有新增外部录音采样。其余素材沿用以下来源。
+
+## V37 薄荷汽水季
+
+新增九件原创糖果街外观由 Blender 5.3 生成，造型脚本为 `Tools/blender_confections.py`。四个提示音由 `Tools/synth_sugar_v37.py` 直接合成，未使用外部录音采样。角色立绘、基础音效、字体和背景音乐继续使用下列资源。
+
+## V36 草莓奶茶街
+
+| 内容 | 来源与用途 |
+| --- | --- |
+| 草莓奶茶街模型、场景布局与灯光 | 以用户提供的街景图为美术参考。使用 Blender 5.3 和 Blender MCP 独立建模，生成脚本为 `Tools/blender_candy_lane.py`。21 个 GLB 和 1 份布局文件 |
+| 对局场景组件与软胶玩具 | `Tools/blender_playset.py` 生成的 45 个 GLB，复用本项目的几何构建脚本 |
+| 主菜单底图、8 枚食物贴纸 | 使用内置 imagegen 生成，Unity 从 `Resources/Toon/Playset` 加载。说明和提示词见 `Docs/V36_UI素材.md` |
+| 角色、音乐与音效 | 延续原项目资源及以下来源。未引入第三方模型下载包 |
+
+## V35 莓果夜市
+
+| 用途 | 来源 | 授权与说明 |
+| --- | --- | --- |
+| 夜市陈设、角色肖像、帽饰、公仔与食物装饰 | `Tools/blender_berry_market.py` 导出的 43 个 GLB | 本项目原创，沿用项目内原有造型设计 |
+| 黄昏夜市主视觉 | 同一脚本在 Blender Cycles 中布景与渲染 | 本项目原创，含已有珍珠奶茶模型 |
+| MarketSans、MarketBlack | 基于项目内 Noto Sans SC 的字重 525 与 900，通过 `Tools/market_fonts.py` 生成、改名并取子集 | SIL Open Font License 1.1，许可文本见 `Assets/Resources/OFL-NotoSansSC.txt`，随发行包附带 |
+| 音乐与游戏音效 | 继续使用原有资源 | 分段音乐出处见 `Assets/Resources/Music/CREDITS.md` |
+
+## 早期版本
 
 | 资源 | 作者 / 来源 | 用途 |
 | --- | --- | --- |

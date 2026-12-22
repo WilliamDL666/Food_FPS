@@ -10,9 +10,35 @@ namespace NeonSiege
         {
             var m = Match.I; var p = m.player; var ui = m.ui; if (ui == null) yield break;
             string F(string n) => System.IO.Path.Combine(dir, n + ".png");
-            if (!MapBase.Built) MapBase.Build();   // 快速截图模式下底图还没分帧生成完
             // ---- 菜单类
             ui.preview = 1; for (int i = 0; i < 3; i++) yield return null; yield return Grab(F("200_ui_menu"));
+            if (Candy.On && System.Environment.CommandLine.Contains("-neonToys"))
+            {
+                var street=ui.OpenLane(true);
+                if(street)
+                {
+                    yield return new WaitForSecondsRealtime(.42f);
+                    yield return Grab(F("236_street_3d"));
+                    street.Frame(new Vector3(-.87f,1.8f,-10.45f),146,2);
+                    yield return null;
+                    yield return Grab(F("237_street_shop"));
+                    street.Frame(new Vector3(1.33f,1.8f,-13.66f),216,3);
+                    yield return null;
+                    yield return Grab(F("238_street_tea"));
+                    street.ResetView();
+                    street.clean=false;
+                    yield return null;
+                    yield return Grab(F("241_street_keys"));
+                }
+                ui.ExitLane();
+                yield return null;
+            }
+            if (Candy.On) { ui.preview = 4; yield return null; yield return Grab(F("227_ui_modes")); }
+            if (Candy.On)
+            {
+                ui.preview = 1; FoodHud.showCollection = true;
+                yield return null; yield return Grab(F("228_ui_collection")); FoodHud.showCollection = false;
+            }
             ui.preview = 2; yield return null; yield return Grab(F("201_ui_settings"));
             ui.preview = 3; ui.helpTab = 0; yield return null; yield return Grab(F("202_ui_help"));
             if (ToonAssets.Available) { ui.helpTab = 3; yield return null; yield return Grab(F("203_ui_help_hero")); ui.helpTab = 0; }
@@ -29,8 +55,10 @@ namespace NeonSiege
             ui.ClearBanner();
             // ---- 计分板 / 选英雄 / 买枪 / 大地图
             ui.ForceOverlay("Scoreboard"); yield return null; yield return Grab(F("206_ui_scoreboard"));
+            m.phase = Phase.Prep; m.phaseTimer = 14;
             ui.ForceOverlay("HeroSelect"); yield return null; yield return Grab(F("207_ui_heroselect"));
             ui.ForceOverlay("Buy"); yield return null; yield return Grab(F("208_ui_buy"));
+            m.phase = Phase.Live;
             ui.ForceOverlay("Map"); yield return null; yield return Grab(F("209_ui_map"));
             ui.ForceOverlay("");
             // ---- 回合战报

@@ -36,20 +36,66 @@ namespace NeonSiege
             new Stage { title = "炸桥", line1 = "按住 4 瞄准、松开扔汽水手雷；二楼桥子弹打不断，2 颗手雷炸断一段", line2 = "把前面这段饼干桥炸断" },
             new Stage { title = "技能台", line1 = "F 放技能，X 放大招（训练营里大招直接充满）", line2 = "各用一次" },
             new Stage { title = "食材厨房", line1 = "走过去自动捡食材，两样凑成一道菜就会变身", line2 = "捡面粉 + 鸡蛋，变成蛋糕" },
-            new Stage { title = "机关街", line1 = "地图上有弹射板、蒸汽阀、曼妥思可乐…… 踩上弹射板会被弹到高处", line2 = "踩弹射板，上到糖果台子" },
+            new Stage { title = "机关街", line1 = "先走上粉色果冻弹床。猎隼到达糖果台后，可按 T 练习可乐弹射。", line2 = "踩上粉色弹床，到达糖果台" },
             new Stage { title = "监控角", line1 = "地上捡到监控后按 6 放下，扫到敌人全队都能看见；按 5 看画面", line2 = "放下监控，让它扫到前面的假人" },
-            new Stage { title = "小卖部", line1 = "准备阶段按 B 买枪；小费靠击杀 / 安放 / 回合奖励", line2 = "打开菜单买一把枪（随便哪把），再关掉" },
+            new Stage { title = "小卖部", line1 = "准备阶段按 B 买枪；小费靠击杀 / 安放 / 回合奖励", line2 = "按 B，购买一件付费装备后关闭菜单" },
             new Stage { title = "蛋糕点", line1 = "进攻方：在包点按住 G 放蛋糕；防守方：按住 G 吹灭蜡烛", line2 = "先放下蛋糕，再把它拆掉" },
             new Stage { title = "毕业赛", line1 = "1 对 1：前面有个慢一点的电脑", line2 = "打倒它就毕业！" },
         };
         public int stage; public float stageStart, allStart; public bool finished;
+        int finishSeconds;
         public readonly List<float> times = new List<float>();
         Fighter p, foe; GameObject root; readonly List<GameObject> gates = new List<GameObject>();
         // 各关的状态
         readonly List<GameObject> markers = new List<GameObject>(); readonly List<TutTarget> targets = new List<TutTarget>();
         BridgeSegment seg; int skill0; bool ultFull; TutPad pad; int padPhase; bool buyOpened, bought; float diedAt = -1, okAt = -9, foeShootAt;
         public static int Completed, Skipped;
+        JumpPad practice;
+        bool practiceActive, queuedRetry, missedPad;
+        public bool ColaComplete {get;private set;}
+        float practiceSince;
+        // 第七关过关之后，可随时离开加练道。途经这里不会意外触发第二次弹跳。
+        public bool StartBouncePractice()
+        {
+            if(stage!=7 || p.role!=Role.Falcon || !p.alive || p.Dashing || !practice || !p.grounded)return false;
+            practice.transform.parent.gameObject.SetActive(true);
+            p.StopMantle();
+            p.cc.enabled=false;
+            p.transform.position=S(6)+new Vector3(-6.7f,.035f,-3.55f);
+            p.cc.enabled=true;
+            p.yaw=90;p.pitch=8;p.transform.rotation=Quaternion.Euler(0,90,0);
+            p.velocity=Vector3.zero;
+            p.skillCharges=Mathf.Max(1,p.skillCharges);
+            ColaComplete=false;
+            practiceSince=Time.time;
+            practiceActive=true;queuedRetry=missedPad=false;
+            return true;
+        }
+        public void PadResult(Fighter who, JumpPad pad, bool linked)
+        {
+            if(who!=p || stage!=7 || !practiceActive || pad!=practice)return;
+            if(linked)
+            {
+                ColaComplete=true;practiceActive=queuedRetry=false;
+                Debug.Log("NEON_TUT cola success elapsed="+(Time.time-practiceSince).ToString("0.00"));
+            }
+            else missedPad=true;
+        }
+        void PracticeInput()
+        {
+            if(p.role!=Role.Falcon || !m_ui || m_ui.Blocking || m_ui.HudOverlayOpen)return;
+            if(Input.GetKeyDown(KeyCode.T))queuedRetry=true;
+            if(queuedRetry && p.grounded && !p.Dashing)StartBouncePractice();
+            if(practiceActive && p.transform.position.x>S(7).x-4)practiceActive=false;
+        }
 
+        internal void Leave()
+        {
+            enabled=false;
+            if(root) { root.SetActive(false); Destroy(root); }
+            Tutorial.Runner=null;
+            Destroy(this);
+        }
         public void StartAll()
         {
             var m = Match.I; p = m.player; foe = null;
@@ -74,6 +120,19 @@ namespace NeonSiege
             var font = Resources.Load<Font>("NotoSansSC"); t.font = font; if (font != null) t.GetComponent<MeshRenderer>().sharedMaterial = Arena.WorldText(font);
             t.text = text; t.anchor = TextAnchor.MiddleCenter; t.fontSize = 64; t.characterSize = size; t.color = c ?? Color.white;
         }
+        void PadMat(Transform parent, Color color)
+        {
+            var rim=Box("软糖地垫",parent.position+Vector3.down*.01f,new Vector3(2.34f,.075f,2.34f),color,false,.14f);
+            rim.transform.SetParent(parent,true);
+            for(int j=0;j<3;j++)
+            for(int side=-1;side<=1;side+=2)
+            {
+                var spot=parent.position+new Vector3(-1.42f-j*.43f,0,side*.13f);
+                var tick=Box("冲刺方向",spot,new Vector3(.12f,.065f,.36f),color,false,.21f);
+                tick.transform.rotation=Quaternion.Euler(0,-side*38,0);
+                tick.transform.SetParent(parent,true);
+            }
+        }
         void Build()
         {
             if (root != null) Destroy(root);
@@ -90,8 +149,9 @@ namespace NeonSiege
             {
                 var g = Box("糖果门 " + i, O + new Vector3(Len * i, 2f, 0), new Vector3(.3f, 4f, 11.6f), new Color(.55f, .85f, 1f, 1f), true, .6f);
                 gates.Add(g);
+                BerryMarket.Training(root.transform, i - 1, Stages[i - 1].title);
             }
-            for (int i = 0; i < n; i++) Label((i + 1) + " · " + Stages[i].title, S(i) + new Vector3(-Len / 2 + .3f, 3.4f, 0), .09f);
+            if (!ToonAssets.Available) for (int i = 0; i < n; i++) Label((i + 1) + " · " + Stages[i].title, S(i) + new Vector3(-Len / 2 + .3f, 3.4f, 0), .09f);
             var l = new GameObject("训练营灯").AddComponent<Light>(); l.transform.SetParent(root.transform, false); l.type = LightType.Directional; l.intensity = .5f; l.color = new Color(1f, .9f, .85f); l.transform.rotation = Quaternion.Euler(60, 30, 0);
             for (int i = 0; i < n + 1; i += 2) { var pl = new GameObject("灯").AddComponent<Light>(); pl.transform.SetParent(root.transform, false); pl.transform.position = S(i) + Vector3.up * 3.6f; pl.range = 14; pl.intensity = 1.2f; pl.color = new Color(1f, .85f, .7f); }
 
@@ -115,6 +175,21 @@ namespace NeonSiege
             {
                 var pg = new GameObject("弹射板"); pg.transform.SetParent(root.transform, false); pg.transform.position = S(6) + new Vector3(-2.5f, .05f, 0);
                 var jp = pg.AddComponent<JumpPad>(); jp.Build(new Color(1f, .45f, .3f)); jp.AimAt(S(6) + new Vector3(3f, 3f, 0));
+                PadMat(pg.transform,Candy.Berry);
+                var lane=new GameObject("汽水加练道");lane.transform.SetParent(root.transform,false);
+                var other=new GameObject("薄荷果冻弹床");other.transform.SetParent(lane.transform,false);
+                other.transform.position=S(6)+new Vector3(-2.2f,.05f,-3.55f);
+                practice=other.AddComponent<JumpPad>();practice.Build(Candy.Mint);
+                practice.AimAt(S(6)+new Vector3(1.45f,.08f,-3.55f),2.65f);
+                PadMat(other.transform,Candy.Mint);
+                for(int i=0;i<14;i++)
+                {
+                    var a=2*Mathf.PI*i/14;
+                    var spot=S(6)+new Vector3(3.08f+1.36f*Mathf.Cos(a),.03f,-3.55f+1.18f*Mathf.Sin(a));
+                    var dot=Box("可乐落点",spot,new Vector3(.24f,.045f,.24f),i%2==0?Candy.Lemon:Candy.Mint,false,.36f);
+                    dot.transform.SetParent(lane.transform,true);
+                }
+                lane.SetActive(false);
             }
             // 10 蛋糕点
             pad = TutPad.Make(root.transform, S(9));
@@ -145,6 +220,8 @@ namespace NeonSiege
             if (i == 3) p.grenades = Mathf.Max(p.grenades, 3);
             if (i == 4) { skill0 = p.stats.skillUses; p.Food.ult = 1f; ultFull = true; p.skillCharges = Mathf.Max(p.skillCharges, 1); }
             if (i == 5) { IngredientPickup.Spawn("Flour", S(5) + new Vector3(-1.5f, 0, -2f), null); IngredientPickup.Spawn("Egg", S(5) + new Vector3(1.5f, 0, 2f), null); }
+            if (i == 6) { p.skillCharges = Mathf.Max(p.skillCharges,1); ColaComplete=practiceActive=queuedRetry=missedPad=false; }
+            if (i == 8 && practice)practice.transform.parent.gameObject.SetActive(false);
             if (i == 7) { V30.Give(p); if (foe != null) { foe.Respawn(S(7) + new Vector3(4f, .05f, 0), -90); Hush(foe); foe.hp = 9999; } }
             if (i == 8) { p.credits = Mathf.Max(p.credits, 4000); buyOpened = bought = false; }
             if (i == 9) padPhase = 0;
@@ -154,8 +231,8 @@ namespace NeonSiege
         void Finish()
         {
             finished = true; PlayerPrefs.SetInt("ns_tut_done", 1); PlayerPrefs.Save();
-            float tot = Time.time - allStart; Debug.Log("NEON_TUT done total=" + tot.ToString("0.0") + "s");
-            if (Match.I != null) Match.I.Feed("毕业啦！用时 " + Mathf.RoundToInt(tot / 60) + " 分 " + Mathf.RoundToInt(tot % 60) + " 秒 · 按 Esc 回主菜单", new Color(1f, .8f, .3f));
+            float tot = Time.time - allStart; finishSeconds = Mathf.RoundToInt(tot); Debug.Log("NEON_TUT done total=" + tot.ToString("0.0") + "s");
+            if (Match.I != null) Match.I.Feed("毕业啦！用时 " + (finishSeconds / 60) + " 分 " + (finishSeconds % 60) + " 秒 · 按 Esc 回主菜单", new Color(1f, .8f, .3f));
         }
 
         void Update()
@@ -165,9 +242,11 @@ namespace NeonSiege
             if (!p.alive) { if (diedAt < 0) diedAt = Time.time; if (Time.time - diedAt > 2f) { p.Respawn(S(Mathf.Max(0, stage)) + new Vector3(-Len / 2 + 1.5f, .05f, 0), 90); diedAt = -1; } return; }
             if (finished) return;
             if (Done(stage)) Pass();
+            if (stage == 7) PracticeInput();
             if (stage == 10) DriveFoe();
             if (stage == 7 && foe != null && foe.alive) { foe.botMove = new Vector3(0, 0, Mathf.Sin(Time.time * .8f)) * .6f; }
         }
+        public void RecordPurchase() { if (stage == 8) bought = true; }
         public bool Done(int i)
         {
             switch (i)
@@ -181,10 +260,9 @@ namespace NeonSiege
                 case 4: return p.stats.skillUses > skill0 && ultFull && p.Food.ult < .5f;
                 case 5: return p.Food.Transformed;
                 case 6: return p.transform.position.y > 2.6f && Mathf.Abs(p.transform.position.x - (S(6).x + 3f)) < 1.8f;
-                case 7: return foe != null && V25.SpottedFor(foe, p.team, 2f);
+                case 7: return foe != null && !V30.Has(p) && V25.SpottedFor(foe, p.team, Mathf.Min(2f,Time.time-stageStart));
                 case 8:
                     if (m_ui != null && m_ui.BuyOpen) buyOpened = true;
-                    if (p.W != Config.Pistol) bought = true;
                     return buyOpened && bought && m_ui != null && !m_ui.BuyOpen;
                 case 9:
                     if (padPhase == 0 && pad.Hold(p, 3f)) { padPhase = 1; pad.SetPlanted(true); Sfx.Play("food_cake_plant", pad.transform.position, 1f, 1f, 0f, 30f); }
@@ -211,23 +289,45 @@ namespace NeonSiege
         GUIStyle st, st2;
         void OnGUI()
         {
-            if (p == null || Match.I == null || Match.I.ui == null || Match.I.ui.Blocking) return;
-            if (st == null) { var font = Resources.Load<Font>("NotoSansSC"); st = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, font = font }; st2 = new GUIStyle(st) { fontSize = 16, fontStyle = FontStyle.Normal }; }
-            float W = Screen.width; var r = new Rect(W / 2 - 330, 92, 660, 104);
+            if (p == null || Match.I == null || Match.I.ui == null || Match.I.ui.Blocking || Match.I.ui.HudOverlayOpen) return;
+            if (st == null)
+            {
+                st = new GUIStyle(GUI.skin.label) { fontSize = 23, alignment = TextAnchor.MiddleCenter, font = Candy.DisplayFont };
+                st2 = new GUIStyle(st) { fontSize = 16, font = Candy.BodyFont };
+            }
+            float scale = Candy.Scale(Screen.width, Screen.height);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+            float W = Screen.width / scale; var r = new Rect(W / 2 - 340, 54, 680, 123);
             if (finished)
             {
                 Candy.Card(r, 18); Candy.TopBar(r, Candy.Lemon, 260);
-                Candy.Txt(new Rect(r.x, r.y + 14, r.width, 40), "毕业啦！", st, Candy.Lemon);
+                Candy.Txt(new Rect(r.x, r.y + 14, r.width, 40), "毕业啦！   "+(finishSeconds / 60)+" 分 "+(finishSeconds % 60)+" 秒", st, Candy.Lemon);
                 Candy.Txt(new Rect(r.x, r.y + 56, r.width, 30), "按 Esc → 退出教学，回主菜单开一局吧", st2, Candy.Cream); return;
             }
             if (stage < 0 || stage >= Stages.Length) return;
             var s = Stages[stage];
+            if(stage==7 && p.role==Role.Falcon)
+            {
+                if(practiceActive)
+                {
+                    s.title="可乐弹射  ·  加练";
+                    bool missed=missedPad || (p.grounded && p.transform.position.x>practice.transform.position.x+1.2f);
+                    s.line1=missed?"没有在冲刺中踩到弹床，按 T 可重新站到起点。":"对准薄荷弹床按 F，看看你能否弹进前方糖圈。";
+                    s.line2="冲刺踩弹床，或往前走继续监控练习";
+                }
+                else if(ColaComplete && Time.time-practiceSince<5)s.line1="可乐弹射成功！继续向前，按 6 放下监控。";
+                else if(!ColaComplete && p.transform.position.x<S(7).x-3)s.line2="按 6 放监控，或按 T 加练可乐弹射";
+            }
             Candy.Card(r, 18); Candy.TopBar(r, Candy.Berry, 220);
-            Candy.Txt(new Rect(r.x, r.y + 10, r.width, 34), "第 " + (stage + 1) + " / " + Stages.Length + " 关 · " + s.title, st, Candy.Lemon);
+            float segment = (r.width-52)/Stages.Length;
+            int stepShown=stage==7 && practiceActive?6:stage;
+            for (int i = 0; i < Stages.Length; i++)
+                Candy.Ring(new Rect(r.x+29+i*segment,r.yMax-18,segment-6,6), i < stepShown ? Candy.Mint : i == stepShown ? Candy.Lemon : Candy.PlumHi,3,0);
+            Candy.Txt(new Rect(r.x, r.y + 10, r.width, 34), "第 " + (stepShown + 1) + " / " + Stages.Length + " 关 · " + s.title, st, Candy.Lemon);
             Candy.Txt(new Rect(r.x + 16, r.y + 44, r.width - 32, 26), s.line1, st2, Candy.Cream);
             Candy.Txt(new Rect(r.x + 16, r.y + 70, r.width - 32, 26), "目标：" + s.line2 + "（Esc 可跳过）", st2, Candy.Mint);
-            if (stage == 9 && pad != null && pad.progress > 0) Candy.Bar(new Rect(W / 2 - 160, Screen.height * .62f, 320, 14), pad.progress, padPhase == 0 ? Candy.Berry : Candy.Sky);
-            if (Time.time - okAt < 1.2f) Candy.Outline(new Rect(0, Screen.height * .36f, W, 60), "过关！", new GUIStyle(st) { fontSize = 46 }, Candy.Lemon, 2.6f);
+            if (stage == 9 && pad != null && pad.progress > 0) Candy.Bar(new Rect(W / 2 - 160, Screen.height / scale * .62f, 320, 14), pad.progress, padPhase == 0 ? Candy.Berry : Candy.Sky);
+            if (Time.time - okAt < 1.2f) Candy.Outline(new Rect(0, Screen.height / scale * .36f, W, 60), "过关！", new GUIStyle(st) { fontSize = 46 }, Candy.Lemon, 2.6f);
         }
         void OnDisable() { if (root != null) Destroy(root); }
     }
@@ -244,6 +344,11 @@ namespace NeonSiege
             var b = GameObject.CreatePrimitive(PrimitiveType.Cube); b.transform.SetParent(t.body, false); b.transform.localPosition = new Vector3(0, 1f, 0); b.transform.localScale = new Vector3(.6f, 1.1f, .2f); b.GetComponent<Renderer>().sharedMaterial = V31.Solid(new Color(1f, .55f, .65f), .4f);
             var h = GameObject.CreatePrimitive(PrimitiveType.Sphere); h.transform.SetParent(t.body, false); h.transform.localPosition = new Vector3(0, 1.8f, 0); h.transform.localScale = Vector3.one * .42f; h.GetComponent<Renderer>().sharedMaterial = V31.Solid(new Color(1f, .9f, .5f), .5f);
             h.AddComponent<TutHead>().t = t;
+            if (ToonAssets.Available && BerryMarket.Model("Biscuit", t.body, Vector3.zero) != null)
+            {
+                b.GetComponent<Renderer>().enabled = false;
+                h.GetComponent<Renderer>().enabled = false;
+            }
             var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(pole.GetComponent<Collider>()); pole.transform.SetParent(go.transform, false); pole.transform.localPosition = new Vector3(0, .25f, 0); pole.transform.localScale = new Vector3(.08f, .25f, .08f);
             return t;
         }

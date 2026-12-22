@@ -47,8 +47,8 @@ namespace NeonSiege
             if (on) Fx.Burst(transform.position + Vector3.up * .4f, Vector3.up, new Color(1f, .8f, .9f), 12, 2f, .05f, .5f, -.2f);
         }
 
-        public override bool Usable(Fighter f) { return !eaten && f.alive && f.hp < Config.MaxHp; }
-        public override string Prompt(Fighter f) { return "按住 G 吃掉（+" + Heal + " 生命）"; }
+        public override bool Usable(Fighter f) { return !eaten && f.alive && (f.hp < Config.MaxHp||Crossroads.Five&&f.pocket==0); }
+        public override string Prompt(Fighter f) { return Crossroads.Five&&f.pocket==0?"按住 G 补充生命并带走奶雾罐":"按住 G 吃掉（+" + Heal + " 生命）"; }
         public override Vector3 Anchor { get { return transform.position + Vector3.up * .5f; } }
         protected override void OnStart(Fighter f) { Sfx.Play("food_squish", transform.position, .5f, 1.3f, 1f, 15f); }
         protected override void Complete(Fighter f)
@@ -56,6 +56,7 @@ namespace NeonSiege
             float heal = Heal * (ToonAssets.Available && f.role == Role.Falcon ? 2f : 1f);   // 猎隼被动：吃零食回血翻倍
             f.hp = Mathf.Min(Config.MaxHp, f.hp + heal);
             if (ToonAssets.Available) { f.Food.snacks++; f.Food.Grow(1); }
+            MarketKit.Give(f,MarketKit.Cloud);
             eatenAt = Time.time; Show(false);
             Fx.Burst(f.Chest, Vector3.up, new Color(1f, .6f, .75f), 18, 2.2f, .06f, .6f, .4f);
             Sfx.Play("food_popcorn", transform.position, .8f, .8f, 1f, 20f);
@@ -120,7 +121,12 @@ namespace NeonSiege
         static readonly List<Vector4> timed = new List<Vector4>(); static readonly List<float> timedUntil = new List<float>();
         public static int AddTimed(Vector3 c, float r, float until) { timed.Add(new Vector4(c.x, c.y, c.z, r)); timedUntil.Add(until); return timed.Count - 1; }
         public static void ExpireTimed(int id) { if (id >= 0 && id < timedUntil.Count) timedUntil[id] = 0; }   // V22 第三期：棉花糖蒸汽被冰淇淋吹散 / 提前结束
-        public static void ClearTimed() { timed.Clear(); timedUntil.Clear(); SteamArea.EndAll(); }   // V23 d：整片蒸汽也一起清
+        public static void ClearTimed() { timed.Clear(); timedUntil.Clear(); SteamArea.EndAll(); }
+        public static void ResetSuppression()
+        {
+            sups.Clear();
+            Tick();
+        }   // V23 d：整片蒸汽也一起清
         public static int TimedActive { get { int n = 0; foreach (var u in timedUntil) if (Time.time < u) n++; return n; } }
         public static void Clear() { clouds.Clear(); sups.Clear(); anyParticleOff = false; particles.Clear(); ClearTimed(); }
         public static readonly List<ParticleSystem> particles = new List<ParticleSystem>();
@@ -156,7 +162,7 @@ namespace NeonSiege
         {
             Tick();
             if (SteamArea.BlocksSight(a, b)) return true;   // V23 d：整片蒸汽 / 棉花糖蒸汽 / 蛋糕粉尘（外面看不进，里面只看 2.5 m）
-            foreach (var c in clouds) if (!SuppressedAt(c) && Hits(c, a, b)) return true;
+            if(!TwinWard.Active)foreach (var c in clouds) if (!SuppressedAt(c) && Hits(c, a, b)) return true;
             for (int i = 0; i < timed.Count; i++) if (Time.time < timedUntil[i] && !SuppressedAt(timed[i]) && Hits(timed[i], a, b)) return true;
             return false;
         }
@@ -294,6 +300,10 @@ namespace NeonSiege
         public static readonly List<HotpotHazard> All = new List<HotpotHazard>();   // V22 第三期：芥末辣锅 / 棉花糖蒸汽的联动点
         void OnEnable() { All.Add(this); }
         void OnDisable() { All.Remove(this); }
+        internal static void ResetRoster()
+        {
+            foreach (var pot in All) if (pot) pot.tick.Clear();
+        }
         public Vector3 SteamCenter { get { return transform.position + Vector3.up * 1.8f; } }
         void Update()
         {

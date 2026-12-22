@@ -101,6 +101,10 @@ namespace NeonSiege
         public static void AddKill() { if (!Locked) Set("kills", Kills + 1); }
         public static void AddTransform(FoodForm f) { if (Locked) return; Set("transforms", Transforms + 1); Set("recipe_" + f, 1); }
         public static void AddWin() { if (!Locked) Set("wins", Wins + 1); }
+        public static void DiscoverPlate(FoodForm f)
+        {
+            if(!Locked && f!=FoodForm.None && f!=FoodForm.Dark && !Discovered(f))Set("recipe_"+f,1);
+        }
         public static bool Discovered(FoodForm f) { return Get("recipe_" + f) > 0; }
         public static bool Locked { get { return Match.I != null && (Match.I.testMode || Match.I.autoplay); } }   // 自动测试不写存档
         public static readonly string[] SpecialHats = { "Takoyaki", "Xiaolongbao", "Pizza" };
@@ -135,7 +139,11 @@ namespace NeonSiege
             ingredients.Add(id);
             Sfx.Play("food_popcorn", f.transform.position, .7f, 1.3f, f.human ? 0f : 1f, 18f);
             if (f.human) Match.I.Feed("拿到 " + Ingredients.Name(id) + (ingredients.Count == 1 && Match.Mode != GameMode.Cook ? " · " + FoodGuide.HudHint(ingredients) : ""), Ingredients.Col(id));
-            if (f.human) FoodTips.Trigger("ingredient");
+            if (f.human)
+            {
+                FoodTips.Trigger("ingredient");
+                SweetBurst.Pickup(f.transform.position+Vector3.up*.2f,Ingredients.Col(id));
+            }
             if (Match.Mode == GameMode.Cook) return;   // 抢食大作战：食材是用来交的，不变身
             if (ingredients.Count == 2)
             {
@@ -149,7 +157,7 @@ namespace NeonSiege
         {
             EndForm(false);
             form = fm; formUntil = Time.time + Ingredients.FormTime(fm); transforms++; if (fm == FoodForm.Dark) darkDishes++;
-            if (f.human) { Collection.AddTransform(fm); FoodTips.Trigger("dish_" + fm); }
+            if (f.human) { if(Match.I && !Tutorial.Active)Match.I.menu.Record(fm); Collection.AddTransform(fm); FoodTips.Trigger("dish_" + fm); }
             if (fm == FoodForm.Cake) f.armor = Config.MaxArmor + 100;
             iceHits = 0; rammed.Clear();
             var col = Ingredients.FormColor(fm);
@@ -218,7 +226,7 @@ namespace NeonSiege
         {
             if (!ToonAssets.Available || attacker == null) return;
             var a = attacker.Food;
-            a.ult = Mathf.Min(1f, a.ult + dealt / 520f);
+            a.ult = Mathf.Min(1f, a.ult + dealt / (Crossroads.Five?400f:520f));
             if (attacker.role == Role.Raven) victim.revealedUntil = Mathf.Max(victim.revealedUntil, Time.time + 3f);   // 夜鸦被动：芥末标记
             if (!a.Transformed) return;
             var v = victim.Food;
@@ -261,7 +269,7 @@ namespace NeonSiege
             if (f == null || Match.I == null) return;
             if (form != FoodForm.None && Time.time >= formUntil) EndForm(true);
             if (!f.alive || Match.I.phase != Phase.Live) return;
-            ult = Mathf.Min(1f, ult + Time.deltaTime * .004f);
+            ult = Mathf.Min(1f, ult + Time.deltaTime * (Crossroads.Five?.009f:.004f));
             // 灼烧
             if (Time.time < burnUntil && Time.time >= burnTick) { burnTick = Time.time + .5f; DamageCtx.Set(DamageKind.Fire, "辣椒灼烧"); f.ReceiveDamage(4f, burnFrom, f.transform.position, false); Fx.Burst(f.Chest, Vector3.up, new Color(1f, .4f, .1f), 5, 1.5f, .07f, .4f, -.3f); }
             // 热巧克力地面
@@ -293,7 +301,7 @@ namespace NeonSiege
         // ---- 大招（X）
         public static string UltName(Role r)
         {
-            switch (r) { case Role.Falcon: return "双层汉堡冲撞"; case Role.Rivet: return "饭团城墙"; case Role.Ironwall: return "果冻罩"; case Role.Raven: return "回转寿司雷达"; case Role.Ember: return "生日蜡烛轰炸"; default: return "糖霜风暴"; }
+            return Signature.Names[(int)r];
         }
         public static string Passive(Role r)
         {
@@ -302,39 +310,10 @@ namespace NeonSiege
         public bool UltRamming { get { return Time.time < ramUntil; } }   // V24：汉堡冲撞撞墙留咬痕
         public bool TryUlt()
         {
-            if (!UltReady || !f.alive || Match.I.phase != Phase.Live) return false;
-            ult = 0;
-            Vector3 aim = f.Eye + f.AimDir * 40f;
-            if (Physics.Raycast(f.Eye, f.AimDir, out RaycastHit hit, 45f, ~0, QueryTriggerInteraction.Ignore)) aim = hit.point;
-            Vector3 ground = Skills.GroundAt(aim);
-            Match.I.Feed((f.human ? "你" : f.Hero.name) + " 放出大招「" + UltName(f.role) + "」！", f.Hero.tint);
-            Sfx.Play("food_confetti", f.transform.position, 1f, .8f, f.human ? 0f : 1f, 60f);
-            switch (f.role)
-            {
-                case Role.Falcon:
-                    ramUntil = Time.time + .9f; rammed.Clear();
-                    f.Launch(Quaternion.Euler(0, f.yaw, 0) * Vector3.forward * 17f + Vector3.up * 3f); break;
-                case Role.Rivet:
-                {
-                    Vector3 side = Quaternion.Euler(0, f.yaw, 0) * Vector3.right;
-                    Vector3 c = Skills.GroundAt(f.transform.position + Quaternion.Euler(0, f.yaw, 0) * Vector3.forward * 3f);
-                    for (int i = -1; i <= 1; i++) RiceWall.Spawn(c + side * i * 2.5f, f.yaw, f);
-                    break;
-                }
-                case Role.Ironwall: JellyDome.Spawn(f.transform.position, f); break;
-                case Role.Raven:
-                    foreach (var e in Match.I.fighters) if (e.team != f.team && e.alive) e.revealedUntil = Time.time + 5f;
-                    break;
-                case Role.Ember: CandleBarrage.Spawn(ground, f); break;
-                default:
-                    foreach (var e in Match.I.fighters) if (e.team != f.team && e.alive && Vector3.Distance(e.transform.position, ground) < 11f) e.jammedUntil = Time.time + 6f;
-                    for (int i = 0; i < 6; i++) Fx.Burst(ground + Vector3.up * 1.5f, Vector3.up, FoodFx.Confetti[i], 40, 8f, .1f, 2f, .2f);
-                    break;
-            }
-            UltWarn.OnUlt(f, ground);   // V22 第三期：敌方大招预警（横幅 + 全图专属音 + 状态条 + 蜡烛落点圈），生效时间不变
-            UltFx.Cast(f, ground);      // V23 A2：施放瞬间 / 持续 / 结束的美食表现（规则在上面已经生效，这里只加表现）
-            V24.OnUlt(f, ground);       // V24：施放者 0.4 s 镜头特写；其他人屏幕弹美食大字
-            return true;
+            if (!UltReady || !f.alive || f.Silenced || f.bombBusy || f.usingInteract!=null || Match.I.phase != Phase.Live) return false;
+            Vector3 aim=f.Eye+f.AimDir*18f;
+            if(Physics.Raycast(f.Eye,f.AimDir,out RaycastHit hit,18f,~0,QueryTriggerInteraction.Ignore))aim=hit.point;
+            return Signature.Cast(f,Skills.GroundAt(aim));
         }
     }
 
@@ -523,6 +502,8 @@ namespace NeonSiege
         public override Vector3 Anchor { get { return transform.position + Vector3.up; } }
         protected override void Complete(Fighter f)
         {
+            if(kind!=Kind.HotpotHeal||!healed.ContainsKey(f))MarketKit.Give(f,MarketKit.Kind(kind));
+            if(f.human && kind!=Kind.HotpotHeal)SweetBurst.Pickup(Anchor,kind==Kind.Freezer?Candy.Sky:kind==Kind.Oven?Candy.Peach:Candy.Mint);
             switch (kind)
             {
                 case Kind.HotpotHeal:
@@ -553,13 +534,13 @@ namespace NeonSiege
     public class Airdrop : MonoBehaviour
     {
         public static readonly Vector3[] Spots = {
-            new Vector3(-30, 0, 39), new Vector3(1, 0, 41), new Vector3(-20, 0, 4.5f), new Vector3(10, 0, 4), new Vector3(20, 0, 9), new Vector3(-30, 0, -40),
+            new Vector3(-30, 0, 39), new Vector3(1, 0, 41), new Vector3(-20, 0, 7.75f), new Vector3(10, 0, 4), new Vector3(20, 0, 9), new Vector3(-30, 0, -40),
             new Vector3(22, 0, -41), new Vector3(-21, 0, 20), new Vector3(-33, 0, -18), new Vector3(37, 0, 34), new Vector3(37, 0, -34), new Vector3(16, 0, -2) };
         float next;
         void Update()
         {
             var m = Match.I; if (m == null || !ToonAssets.Available) return;
-            if (m.phase != Phase.Live || Match.Mode == GameMode.Range) { next = Time.time + (Match.Mode == GameMode.Bomb ? 40f : 45f); return; }
+            if (TwinWard.Active || m.phase != Phase.Live || Match.Mode == GameMode.Range || Tutorial.Active) { next = Time.time + (Match.Mode == GameMode.Bomb ? 40f : 45f); return; }
             if (Time.time < next) return;
             next = Time.time + (Match.Mode == GameMode.Bomb ? 999f : 45f);   // 爆破模式每回合一次
             DeliveryCrate.Drop(Spots[Random.Range(0, Spots.Length)]);
@@ -769,8 +750,9 @@ namespace NeonSiege
         {
             var go = new GameObject("饭团墙"); go.transform.position = at; go.transform.rotation = Quaternion.Euler(0, yaw, 0);
             var bc = go.AddComponent<BoxCollider>(); bc.center = new Vector3(0, .7f, 0); bc.size = new Vector3(2.4f, 1.4f, .8f);
-            var m = Arena.Model("Toon/Hats/Hat_Onigiri");
-            if (m != null) { foreach (var c in m.GetComponentsInChildren<Collider>()) Destroy(c); Arena.Fit(m, new Vector3(2.4f, 1.4f, .8f)); m.transform.SetParent(go.transform, false); }
+            var toy=Skills.Food?ToyStreet.Add("Waffle",go.transform,Vector3.zero):null;
+            var m = toy?toy.gameObject:Arena.Model("Toon/Hats/Hat_Onigiri");
+            if (!toy && m != null) { foreach (var c in m.GetComponentsInChildren<Collider>()) Destroy(c); Arena.Fit(m, new Vector3(2.4f, 1.4f, .8f)); m.transform.SetParent(go.transform, false); }
             var w = go.AddComponent<RiceWall>(); w.born = Time.time;
             if (m != null && Skills.Food) { w.look = m.transform; w.lookPos = m.transform.localPosition; w.lookScale = m.transform.localScale; m.transform.localPosition = w.lookPos + Vector3.up * 2.5f; }
             else FoodFx.KillPop(at + Vector3.up * .7f);
@@ -798,6 +780,7 @@ namespace NeonSiege
                 if (k >= 1f)
                 {
                     landed = true; look.localPosition = lookPos;
+                    if(Skills.Food) ToyPop.Land(transform);
                     Sfx.Play("food_rice_thud", transform.position, 1f, Random.Range(.95f, 1.05f), 1f, 45f);
                     Fx.Burst(transform.position + Vector3.up * .2f, Vector3.up, UltFx.Rice, 30, 4f, .05f, .7f, 1.2f);
                     Fx.Shockwave(transform.position, 2.5f, UltFx.Rice, .35f); Fx.Shake(transform.position, .35f, 12f);
@@ -914,6 +897,7 @@ namespace NeonSiege
     public class CookPot : Interactable
     {
         public static readonly CookPot[] Pots = new CookPot[2];
+        static readonly Material[] rings = new Material[2];
         public int team; TextMesh label;
         public const float Radius = 2.6f;
         public static void Create(int team, Vector3 at)
@@ -925,7 +909,13 @@ namespace NeonSiege
             if (m != null) { foreach (var c in m.GetComponentsInChildren<Collider>()) Arena.Kill(c); Arena.Fit(m, new Vector3(2.6f, 0, 2.6f)); m.transform.SetParent(go.transform, false); }
             var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Arena.Kill(ring.GetComponent<Collider>()); ring.transform.SetParent(go.transform, false);
             ring.transform.localScale = new Vector3(Radius * 2, .01f, Radius * 2); ring.transform.localPosition = Vector3.up * .02f;
-            var rm = new Material(Shader.Find("Sprites/Default")) { color = new Color(Config.TeamColor(team).r, Config.TeamColor(team).g, Config.TeamColor(team).b, .3f) }; ring.GetComponent<Renderer>().sharedMaterial = rm;
+            if (!rings[team])
+            {
+                var color = Config.TeamColor(team);
+                color.a = .3f;
+                rings[team] = new Material(Shader.Find("Sprites/Default")) { color = color };
+            }
+            ring.GetComponent<Renderer>().sharedMaterial = rings[team];
             p.label = new GameObject("分数").AddComponent<TextMesh>(); p.label.transform.SetParent(go.transform, false); p.label.transform.localPosition = Vector3.up * 3f;
             var font = Resources.Load<Font>("NotoSansSC"); p.label.font = font; if (font != null) p.label.GetComponent<MeshRenderer>().sharedMaterial = Arena.WorldText(font);
             p.label.anchor = TextAnchor.MiddleCenter; p.label.fontSize = 64; p.label.characterSize = .06f; p.label.color = Config.TeamColor(team); p.label.gameObject.AddComponent<Billboard>();
@@ -941,10 +931,21 @@ namespace NeonSiege
             {
                 if (!f.alive || f.team != team || f.Food.ingredients.Count == 0) continue;
                 if (Vector3.Distance(f.transform.position, transform.position) > Radius) continue;
-                int n = f.Food.ingredients.Count; int pts = n;
-                bool dish = n == 2 && Ingredients.Recipe(f.Food.ingredients[0], f.Food.ingredients[1]) != FoodForm.Dark;
-                if (dish) pts += 1;
-                string what = dish ? "做出了「" + Ingredients.FormName(Ingredients.Recipe(f.Food.ingredients[0], f.Food.ingredients[1])) + "」" : "放进了 " + n + " 样食材";
+                int n = f.Food.ingredients.Count;
+                int pts = MenuCard.Score(f.Food.ingredients,out FoodForm cooked);
+                bool dish = cooked!=FoodForm.None;
+                if(f==m.player && f.human)
+                {
+                    m.menu.points+=pts;
+                    if(dish)
+                    {
+                        m.menu.Record(cooked);
+                        Collection.DiscoverPlate(cooked);
+                    }
+                    if(m.ui)m.ui.Toast((dish?Ingredients.FormName(cooked):"食材送达")+"    +"+pts+" 分");
+                    SweetBurst.Delivery(f.transform.position, dish);
+                }
+                string what = dish ? "做出了「" + Ingredients.FormName(cooked) + "」" : "放进了 " + n + " 样食材";
                 f.Food.ingredients.Clear(); f.Food.delivered += n;
                 m.CookScore(team, pts, (f.human ? "你" : f.Hero.name) + " " + what + "  +" + pts);
                 FoodFx.KillPop(transform.position + Vector3.up * 1.2f);
@@ -970,7 +971,7 @@ namespace NeonSiege
         static void Styles()
         {
             if (label != null) return;
-            var font = Resources.Load<Font>("NotoSansSC");
+            var font = Candy.BodyFont;
             label = new GUIStyle(GUI.skin.label) { font = font, fontSize = 16, normal = { textColor = Color.white } };
             big = new GUIStyle(label) { fontSize = 26, fontStyle = FontStyle.Bold };
             small = new GUIStyle(label) { fontSize = 13 };
@@ -1012,14 +1013,7 @@ namespace NeonSiege
             var oc0 = GUI.color; GUI.color = new Color(1, 1, 1, alpha);
             if (p.W.sight == "scope")
             {
-                // 冰糖葫芦 / 奶油裱花：整片柠檬切片做成全屏狙击镜
-                float R = H * .46f;
-                Fill(new Rect(0, 0, W, cy - R), new Color(.08f, .06f, .02f, .92f)); Fill(new Rect(0, cy + R, W, H - cy - R), new Color(.08f, .06f, .02f, .92f));
-                Fill(new Rect(0, cy - R, cx - R, 2 * R), new Color(.08f, .06f, .02f, .92f)); Fill(new Rect(cx + R, cy - R, W - cx - R, 2 * R), new Color(.08f, .06f, .02f, .92f));
-                if (!reticles.TryGetValue("LEMON", out var lemon)) reticles["LEMON"] = lemon = LemonTexture();
-                GUI.DrawTexture(new Rect(cx - R, cy - R, 2 * R, 2 * R), lemon);
-                Fill(new Rect(cx - R * .8f, cy - 1, R * 1.6f, 2), new Color(.2f, .1f, 0, .9f)); Fill(new Rect(cx - 1, cy - R * .8f, 2, R * 1.6f), new Color(.2f, .1f, 0, .9f));
-                Fill(new Rect(cx - 3, cy - 3, 6, 6), new Color(1f, .2f, .2f));
+                // V36 的柠檬镜框先于 GameUI 的计分、状态栏绘制。
                 GUI.color = oc0;
                 return;
             }
@@ -1027,28 +1021,6 @@ namespace NeonSiege
             GUI.color = new Color(0, 0, 0, .45f * alpha); GUI.DrawTexture(new Rect(cx - size / 2 + 2, cy - size / 2 + 2, size, size), Reticle(p.W.id));
             GUI.color = new Color(th.splat.r * .6f + .4f, th.splat.g * .6f + .4f, th.splat.b * .6f + .4f, .95f * alpha); GUI.DrawTexture(new Rect(cx - size / 2, cy - size / 2, size, size), Reticle(p.W.id)); GUI.color = oc0;
         }
-        static Texture2D LemonTexture()
-        {
-            const int N = 512; var px = new Color[N * N]; float c = N / 2f;
-            for (int y = 0; y < N; y++)
-                for (int x = 0; x < N; x++)
-                {
-                    float dx = x - c, dy = y - c, r = Mathf.Sqrt(dx * dx + dy * dy) / c, a = Mathf.Atan2(dy, dx);
-                    Color col = new Color(0, 0, 0, 0);
-                    if (r > 1f) col = new Color(.08f, .06f, .02f, .92f);
-                    else if (r > .92f) col = new Color(1f, .82f, .15f, 1f);                       // 果皮
-                    else if (r > .86f) col = new Color(1f, .97f, .8f, 1f);                        // 白色内皮
-                    else
-                    {
-                        float seg = Mathf.Abs(Mathf.Sin(a * 4f));
-                        if (seg < .06f && r > .1f) col = new Color(1f, .97f, .8f, .9f);           // 果瓣分隔
-                        else if (r > .8f) col = new Color(1f, .9f, .4f, .35f);                    // 果肉边缘一点颜色
-                    }
-                    px[y * N + x] = col;
-                }
-            var t = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp }; t.SetPixels(px); t.Apply(); return t;
-        }
-
         // ---- 今日菜单（结算称号）
         public static void DrawTitles(float W, float H)
         {
@@ -1074,11 +1046,11 @@ namespace NeonSiege
             var m = Match.I; if (m == null || !ToonAssets.Available) return;
             Styles();
             GUI.depth = -5;
-            float s = Mathf.Clamp(Screen.height / 1080f, .7f, 1.6f); GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1));
+            float s = Candy.Scale(Screen.width, Screen.height); GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1));
             float W = Screen.width / s, H = Screen.height / s;
-            if (showCollection) { CollectionPanel(W, H); return; }
+            if (showCollection) { if (m.ui != null) m.ui.MarketCollection(W, H); return; }
             if (m.ui != null && !m.ui.Started && !m.autoplay && !m.testMode) return;
-            if (m.ui != null && m.ui.preview != 0) return;   // V29：截图里的主菜单 / 设置 / 帮助页不画战斗 HUD
+            if (m.ui != null && (m.ui.preview != 0 || m.ui.HudOverlayOpen)) return;   // V29：截图里的主菜单 / 设置 / 帮助页不画战斗 HUD
             var p = m.player;
             // 表情气泡
             var cam = Camera.main;
@@ -1094,32 +1066,57 @@ namespace NeonSiege
             if (p == null) return;
             if (m.ui != null && m.ui.OverlayName == "Map") return;   // V23 b：M 大地图打开时不压在地图上
             var fs = p.Food;
-            // 食材格 + 变身 + 大招（左下角面板上方）
-            float x = 16, y = H - 230;
-            for (int i = 0; i < 2; i++)
+            // 两个食材槽和大招共用一张状态卡，只有需要找食材时才向右扩展。
+            float x = 16, y = H - 226;
+            Candy.Card(new Rect(x,y,420,60),17,null,false);
+            if(TwinWard.Active)
             {
-                Rect slot = new Rect(x + i * 108, y, 100, 34);
-                Fill(slot, new Color(.08f, .05f, .1f, .8f));
-                if (i < fs.ingredients.Count) { var id = fs.ingredients[i]; Fill(new Rect(slot.x, slot.y, 6, 34), Ingredients.Col(id)); Txt(slot, Ingredients.Name(id), new GUIStyle(center) { fontSize = 15 }, Ingredients.Col(id)); }
-                else Txt(slot, "空", new GUIStyle(center) { fontSize = 13 }, new Color(.6f, .6f, .7f));
+                var slot=new Rect(x+9,y+9,183,42);
+                Candy.Ring(slot,Candy.PlumLo,11,0);
+                int k=p.pocket;
+                string badge=k==1?"fog":k==2?"ice":k==3?"tea":k==4?"shield":k==MarketKit.Slice?"box":"locker";
+                GUI.DrawTexture(new Rect(x+15,y+13,34,34),MapUI.Badge(badge));
+                Txt(new Rect(x+49,y+9,139,42),k==0?"G   取补给":k==MarketKit.Slice?(p.hp>=Config.MaxHp?"切片已打包":"K   吃切片"):"K   "+MarketKit.Names[k],center,k==0?Candy.Mute:k==MarketKit.Slice && p.hp<Config.MaxHp?Candy.Lemon:Candy.Mint);
             }
-            if (Match.Mode != GameMode.Cook && fs.ingredients.Count == 1)
-                Txt(new Rect(x + 222, y, 760, 34), IngredientGuide.HudLine(p), new GUIStyle(small) { fontSize = 15 }, new Color(.6f, 1f, .65f));   // V21：差一样：鸡蛋 → 巨型蛋糕；V23 b：同一行接"最近的鸡蛋 32 米" / "地图上暂时没有鸡蛋"
-            if (Match.Mode == GameMode.Cook && fs.ingredients.Count > 0) Txt(new Rect(x + 222, y, 360, 34), "把食材送回自己队的大锅", small, new Color(1f, .85f, .7f));
-            // 大招
-            Rect ub = new Rect(x, y + 40, 208, 14); Fill(ub, new Color(.08f, .05f, .1f, .8f));
-            Fill(new Rect(ub.x, ub.y, ub.width * fs.ult, ub.height), fs.UltReady ? new Color(1f, .85f, .3f) : new Color(1f, .6f, .8f, .8f));
-            bool flash = fs.UltReady && Mathf.Repeat(Time.time * 2f, 1f) < .5f;   // 就绪时整条闪
-            if (flash) Fill(new Rect(ub.x - 2, ub.y - 2, ub.width + 4, ub.height + 4), new Color(1f, .9f, .4f, .5f));
-            if (Candy.On)   // V29：大招说明放进一条奶油小卡片（浮在画面上的小字看不清）
+            else for (int i = 0; i < 2; i++)
             {
-                var us = small; string ut = (fs.UltReady ? "X 大招就绪 · " : "大招 " + Mathf.FloorToInt(fs.ult * 100) + "% · ") + FoodState.UltName(p.role) + "：" + FoodGuide.UltEffect(p.role);
-                float uw = Mathf.Min(640, us.CalcSize(new GUIContent(ut)).x + 24); Candy.Card(new Rect(x + 214, y + 33, uw, 26), 13, null, false);
+                Rect slot = new Rect(x+9+i*94, y+9, 88, 42);
+                Candy.Ring(slot,Candy.PlumLo,11,0);
+                if (i < fs.ingredients.Count)
+                {
+                    var id = fs.ingredients[i];
+                    Candy.Ring(slot,Ingredients.Col(id),11,2);
+                    Txt(slot,Ingredients.Name(id),center,Ingredients.Col(id));
+                }
+                else Txt(slot,"＋",center,Candy.Mute);
             }
-            Txt(new Rect(x + 226, y + 34, 640, 24), (fs.UltReady ? "X 大招就绪 · " : "大招 " + Mathf.FloorToInt(fs.ult * 100) + "% · ") + FoodState.UltName(p.role) + "：" + FoodGuide.UltEffect(p.role), small, fs.UltReady ? new Color(1f, .85f, .3f) : new Color(.9f, .8f, .9f));
+            Color ultColor = p.Silenced?Candy.Mute:fs.UltReady ? Candy.Lemon : Candy.Berry;
+            string ultText = "X   "+FoodState.UltName(p.role)+"   "+(p.Silenced?"锁 "+Mathf.CeilToInt(p.silenceUntil-Time.time)+"s":fs.UltReady?"就绪":Mathf.FloorToInt(fs.ult*100)+"%");
+            Txt(new Rect(x+205,y+4,206,32),ultText,label,p.Silenced?Candy.Peach:fs.UltReady?Candy.Lemon:Candy.Cream);
+            Candy.Bar(new Rect(x+207,y+37,197,10),fs.ult,ultColor);
+            string helper = Match.Mode == GameMode.Cook && fs.ingredients.Count > 0 ? MenuCard.BackToPot(fs.ingredients) :
+                Match.Mode != GameMode.Cook && fs.ingredients.Count == 1 ? IngredientGuide.HudLine(p) :
+                !p.Silenced&&fs.UltReady ? FoodGuide.UltEffect(p.role) : null;
+            if (!string.IsNullOrEmpty(helper) && Match.Mode!=GameMode.Grow)
+            {
+                float hw = Mathf.Max(420,Mathf.Min(548,label.CalcSize(new GUIContent(helper)).x+48));
+                Rect hint = new Rect(x,y-47,hw,39);
+                Candy.Ring(hint,Candy.Plum,16,0); Txt(hint,helper,center,Candy.Mint);
+            }
+            if(Crossroads.Five&&p.alive)
+            {
+                float shelf=y-(string.IsNullOrEmpty(helper)?46:92);
+                string status=MarketKit.Status(p);
+                if((p.pocket>0&&!TwinWard.Active)||status.Length>0)
+                {
+                    string line=(p.pocket>0&&!TwinWard.Active?"K   "+MarketKit.Names[p.pocket]+(status.Length>0?"    ·    ":""):"")+status;
+                    var tag=new Rect(x,shelf,Mathf.Max(175,center.CalcSize(new GUIContent(line)).x+40),39);
+                    Candy.Ring(tag,Candy.Plum,15,0);Txt(tag,line,center,p.Silenced?Candy.Peach:Candy.Lemon);
+                }
+            }
             if (fs.Transformed)
             {
-                Rect fb = new Rect(W / 2 - 220, 98, 440, 50); var fc = Ingredients.FormColor(fs.form);
+                Rect fb = new Rect(W / 2 - 220, GameUI.SoloGoal(p)?148:98, 440, 50); var fc = Ingredients.FormColor(fs.form);
                 Fill(fb, new Color(fc.r * .3f, fc.g * .3f, fc.b * .3f, .85f)); Fill(new Rect(fb.x, fb.yMax - 4, fb.width * fs.FormLeft / Ingredients.FormTime(fs.form), 4), fc);
                 Txt(new Rect(fb.x, fb.y + 2, fb.width, 26), "变身：" + Ingredients.FormName(fs.form) + "  " + fs.FormLeft.ToString("0") + " 秒", new GUIStyle(center) { fontSize = 19, fontStyle = FontStyle.Bold }, fc);
                 Txt(new Rect(fb.x, fb.y + 24, fb.width, 22), Ingredients.FormEffect(fs.form), new GUIStyle(center) { fontSize = 13 }, Color.white);
@@ -1131,39 +1128,5 @@ namespace NeonSiege
             if (p.alive && rk > .01f && (m.ui == null || !m.ui.HudOverlayOpen)) DrawReticle(W, H, p, rk);
         }
 
-        void CollectionPanel(float W, float H)
-        {
-            Fill(new Rect(0, 0, W, H), new Color(.1f, .04f, .1f, .92f));
-            Txt(new Rect(0, 34, W, 56), "帽子与菜谱图鉴", new GUIStyle(center) { fontSize = 34, fontStyle = FontStyle.Bold }, new Color(1f, .8f, .9f));
-            Txt(new Rect(0, 90, W, 26), "累计击杀 " + Collection.Kills + "   ·   累计变身 " + Collection.Transforms + "   ·   胜场 " + Collection.Wins, new GUIStyle(center) { fontSize = 15 }, new Color(.9f, .85f, .9f));
-            float x0 = W / 2 - 560, y0 = 140;
-            Txt(new Rect(x0, y0 - 6, 560, 42), "英雄帽子（跟随英雄）", big, Color.white);
-            string[] heroes = { "猎隼 · 汉堡", "铆钉 · 饭团", "铁幕 · 布丁", "夜鸦 · 寿司", "焚芯 · 纸杯蛋糕", "幻频 · 甜甜圈" };
-            for (int i = 0; i < 6; i++) Txt(new Rect(x0 + (i % 3) * 190, y0 + 40 + (i / 3) * 30, 190, 28), heroes[i], label, new Color(1f, .9f, .75f));
-            Txt(new Rect(x0, y0 + 112, 560, 42), "特别帽子（解锁后只给你自己戴）", big, Color.white);
-            for (int i = 0; i < 3; i++)
-            {
-                string h = Collection.SpecialHats[i]; bool un = Collection.HatUnlocked(h), on = Collection.EquippedHat == h;
-                Rect b = new Rect(x0 + i * 190, y0 + 160, 180, 70);
-                Fill(b, on ? new Color(.6f, .25f, .45f, .9f) : un ? new Color(.35f, .15f, .3f, .9f) : new Color(.2f, .2f, .22f, .9f));
-                Txt(new Rect(b.x, b.y + 6, b.width, 26), Collection.HatName(h) + (on ? "（已戴）" : ""), new GUIStyle(center) { fontSize = 18 }, un ? Color.white : new Color(.6f, .6f, .65f));
-                Txt(new Rect(b.x, b.y + 36, b.width, 24), un ? "点击佩戴 / 取下" : "未解锁：" + Collection.HatCondition(h), new GUIStyle(center) { fontSize = 12 }, new Color(.85f, .8f, .85f));
-                if (un && GUI.Button(b, GUIContent.none, GUIStyle.none)) Collection.EquippedHat = on ? "" : h;
-            }
-            Txt(new Rect(x0 + 620, y0 - 6, 560, 42), "菜谱图鉴（凑成过的菜会点亮）", big, Color.white);
-            for (int i = 0; i < Ingredients.Forms.Length; i++)
-            {
-                var fm = Ingredients.Forms[i]; bool d = Collection.Discovered(fm);
-                Rect r = new Rect(x0 + 620, y0 + 40 + i * 62, 520, 56);
-                Fill(r, d ? new Color(.3f, .12f, .25f, .9f) : new Color(.18f, .18f, .2f, .9f));
-                Fill(new Rect(r.x, r.y, 6, r.height), d ? Ingredients.FormColor(fm) : new Color(.4f, .4f, .45f));
-                // V21：配方是规则，名字和效果全部公开；"没做过"只影响点亮和帽子解锁
-                Txt(new Rect(r.x + 14, r.y + 2, 500, 28), Ingredients.FormName(fm) + "  ·  " + Ingredients.FormRecipe(fm) + (d ? "  · 已做过" : "  · 还没做过"), label, d ? Ingredients.FormColor(fm) : new Color(.7f, .7f, .75f));
-                Txt(new Rect(r.x + 14, r.y + 28, 500, 22), Ingredients.FormEffect(fm), small, new Color(.85f, .85f, .9f));
-            }
-            Rect close = new Rect(W / 2 - 120, H - 90, 240, 50);
-            Fill(close, new Color(.6f, .25f, .45f, .95f)); Txt(close, "返回", new GUIStyle(center) { fontSize = 20 }, Color.white);
-            if (GUI.Button(close, GUIContent.none, GUIStyle.none) || Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape) showCollection = false;
-        }
     }
 }

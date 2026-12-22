@@ -134,6 +134,7 @@ namespace NeonSiege
         }
         void Build(Color col)
         {
+            if(Blind&&MilkCloud.Make(transform,0,this))return;
             bool dust = kind == SteamKind.Dust;
             int n = dust ? 7 : Mathf.Clamp(Mathf.RoundToInt(R * 2.4f), 8, 24);
             float size = dust ? 1.9f : Mathf.Clamp(R * .62f, 2.6f, 5.2f);
@@ -179,7 +180,7 @@ namespace NeonSiege
             if (Blind && closeAt < 0 && drifted < V24.WindMaxDrift && V24.Wind.sqrMagnitude > .01f)
             {
                 Vector3 step = V24.Wind * Time.deltaTime; drifted += step.magnitude;
-                center += step; transform.position += step;
+                center += step; transform.position = new Vector3(center.x,baseY,center.z);
             }
             if (Blind)
             {
@@ -688,7 +689,7 @@ namespace NeonSiege
         public static bool Gummed(SecurityCam c) { return c != null && gum.TryGetValue(c, out var n) && n != null && Time.time < n.EndsAt; }
         public static void GumCheck(NoiseField n)
         {
-            if (n == null || n.owner == null || Arena.I == null || Match.I == null) return;
+            if (TwinWard.Active || n == null || n.owner == null || Arena.I == null || Match.I == null) return;
             foreach (var c in Arena.I.cams)
             {
                 if (c == null || !c.Working || Gummed(c) || c.Team == n.owner.team) continue;   // V30：只糊对面的监控

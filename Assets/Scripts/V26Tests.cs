@@ -57,9 +57,22 @@ namespace NeonSiege
             {
                 CamFan cf = null; foreach (var c in ar.cams) if (c != null && c.Working) { cf = c.GetComponent<CamFan>(); if (cf != null) break; }
                 float a = 0, s0 = 0, s1 = 0;
-                if (cf != null) { yield return null; s0 = cf.SweepAngle; a = cf.Col.a; yield return new WaitForSeconds(.3f); s1 = cf.SweepAngle; }
+                if (cf != null)
+                {
+                    yield return null;
+                    s0 = s1 = cf.SweepAngle; a = cf.Col.a;
+                    // 往返动画在转折点两侧可能有相同的首尾值，统计原 0.3 秒窗口内的极差。
+                    float until = Time.time + .3f;
+                    while (Time.time < until)
+                    {
+                        yield return null;
+                        if (cf == null) break;
+                        s0 = Mathf.Min(s0, cf.SweepAngle);
+                        s1 = Mathf.Max(s1, cf.SweepAngle);
+                    }
+                }
                 bool ok = !Skills.Food || (cf != null && a >= .4f && Mathf.Abs(s1 - s0) > 1f);
-                Check("M122", "监控扇形（V26）：填充透明度 ≥ 0.4，扇形里有一条来回扫的亮线", ok, cf == null ? "没找到扇形" : "填充 a=" + a.ToString("0.00") + " 扫描线 " + s0.ToString("0") + "° → " + s1.ToString("0") + "°");
+                Check("M122", "监控扇形（V26）：填充透明度 ≥ 0.4，扇形里有一条来回扫的亮线", ok, cf == null ? "没找到扇形" : "填充 a=" + a.ToString("0.00") + " 扫描线范围 " + s0.ToString("0.0") + "° 至 " + s1.ToString("0") + "°");
             }
 
             // ---------------- M123：击杀表部位不留 "-"

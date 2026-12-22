@@ -8,7 +8,7 @@ namespace NeonSiege
     // the others hold angles around the bomb. Defenders anchor on sites / mid, rotate on intel and
     // retake + defuse after a plant. Both sides use shutters, med stations and site breakers.
     [RequireComponent(typeof(Fighter))]
-    public class Bot : MonoBehaviour
+    public partial class Bot : MonoBehaviour
     {
         static readonly Dictionary<int, int> teamSitePlan = new Dictionary<int, int>();
         static readonly int[] siteAttempts = new int[2];
@@ -78,6 +78,11 @@ namespace NeonSiege
             lastPhase = m.phase;
             f.botTrigger = false; f.botAim = false; f.botSprint = false; f.botMove = Vector3.zero; f.botUse = false;
             if (!f.alive || m.phase == Phase.RoundEnd || m.phase == Phase.MatchEnd) return;
+            if (TwinWard.Active)
+            {
+                if(orderVersion!=TwinOrders.version)TwinPlan();
+                if(m.phase==Phase.Prep && TwinLocker())return;
+            }
             if (m.phase == Phase.Prep) { f.yaw = Mathf.MoveTowardsAngle(f.yaw, Attacker ? 90 : -90, 180 * Time.deltaTime); return; }
 
             if (forceGoal.HasValue) { MoveAlong(forceGoal.Value, false); return; }   // 测试用
@@ -85,6 +90,7 @@ namespace NeonSiege
             if (Time.time >= thinkAt) { thinkAt = Time.time + .15f; Perceive(); }
             bool visible = target != null && target.alive && CanSee(target);
 
+            if(TwinWard.Active && visible && !Attacker && !m.Planted)TwinOrders.Signal(target.transform.position,target.slot);
             if (FleeBomb(out Vector3 safe))   // V27：炸弹快爆 / 来不及拆 → 跑出爆炸范围（10 场 42 人被炸死，占 13%）
             {
                 if (visible) Engage();   // 边跑边打：先按交战逻辑瞄准开火，再把移动换成往外跑
@@ -92,13 +98,17 @@ namespace NeonSiege
                 if (!visible) AimToward(NextCorner(safe) + Vector3.up * 1.4f, 240f, false);
                 f.botUse = false;
             }
-            else if (visible && !f.bombBusy) Engage();
+            else if (visible && !f.bombBusy)
+            {
+                Engage();
+                if(TwinWard.Active)KeepTogether();
+            }
             else
             {
                 if (target != null && !target.alive) target = null;
                 Objective();
             }
-            if (Time.time >= skillAt) { skillAt = Time.time + .4f; ThinkSkill(visible); TryGrenade(visible); ThinkLean(visible); if (ToonAssets.Available && visible && f.Food.UltReady && Random.value < .4f) f.Food.TryUlt(); }
+            if (Time.time >= skillAt) { skillAt = Time.time + .4f; if(Crossroads.Five)MarketKit.Think(f,visible); ThinkSkill(visible); TryGrenade(visible); ThinkLean(visible); if (ToonAssets.Available && f.Food.UltReady && (Crossroads.Five ? TeamPower.Decide(f,visible?target:null) : visible && Random.value < .4f)) f.Food.TryUlt(); }
             if (target != null && visible && Vector3.Distance(target.transform.position, f.transform.position) < 1.7f) f.Melee();
             StuckCheck();
         }
@@ -145,6 +155,7 @@ namespace NeonSiege
             linkGoalUntil = pingGoalUntil = lookHintUntil = 0; emberWall = null; potUsed = false;
             gateTry = null; gateGaveUp = false; wantCloseGate = false; valveTarget = null; closeTarget = null; closeTried.Clear(); knobUsed = gumUsed = false;
             colaUntil = 0; colaUsed = curtainUsed = rampUsed = donutUsed = false; propTried.Clear(); propTarget = null; donutTarget = null;
+            if(TwinWard.Active){TwinStart();return;}
             bool marksman = f.W.id == "DMR-3" || f.W.id == "BR-5";
             if (f.team == m.AttackingTeam)
             {
@@ -156,14 +167,24 @@ namespace NeonSiege
                 }
                 var options = SiteRoutes[site];
                 if (ToonAssets.Available && Arena.InteriorRects.Count > 0) options = site == 0   // V32：加上穿室内楼 / 走桥的路线
-                    ? new[] { "A长街", "北烤串巷A", "甜品工坊A", "A连廊", "威化饼桥A", "中路A", "北小巷A", "奶茶店A", "奶油平台A", "A长街墙洞", "甜品工坊A", "南巷转A" }
-                    : new[] { "B工厂", "火锅楼B", "南后厨B", "B连廊", "饼干桥B", "中路B", "南小巷B", "火锅楼B", "奶油平台B", "B工厂墙洞", "北巷转B" };
+                    ? new[] { "A长街", "北烤串巷A", "甜品工坊A", "A连廊", "威化饼桥A", "中路A", "北小巷A", "奶茶店A", "奶油平台A", "A长街墙洞", "甜品工坊A", "南巷转A", Harbour.I?"汽水港A":"A长街" }
+                    : new[] { "B工厂", "火锅楼B", "南后厨B", "B连廊", "饼干桥B", "中路B", "南小巷B", "火锅楼B", "奶油平台B", "B工厂墙洞", "北巷转B", Harbour.I?"巧克力工坊B":"B工厂" };
                 f.routeName = options[(f.slot + m.round) % options.Length];
                 if (Random.value < .25f) f.routeName = options[Random.Range(0, options.Length)];
+                // 两翼固定有非携带者进场。多余队员经穿堂、内街与中庭交叉支援。
+                if(Crossroads.Five)
+                {
+                    int index=f.slot;
+                    if(index>0 && m.BombCarrier && m.BombCarrier.slot>0 && m.BombCarrier.slot<index)index--;
+                    bool free=m.BombCarrier!=f && f.slot>0;
+                    if(free&&index<=2)f.routeName=(index==1)?"汽水港A":"巧克力工坊B";
+                    else if(free&&index==3)f.routeName=site==0?"柠檬穿堂A":"草莓穿堂B";
+                    else if(f.routeName=="汽水港A"||f.routeName=="巧克力工坊B")f.routeName=site==0?"A连廊":"B连廊";
+                }
                 route = Arena.I.routes[f.routeName];
                 routeIdx = 0;
                 carrierBest = 999f; carrierBestAt = Time.time; carrierDirect = false;
-                if (marksman && m.BombCarrier != f && Random.value < .45f)   // V24 修复：携弹者永远不走狙击位
+                if (marksman && m.BombCarrier != f && !Outer && Random.value < .45f)   // V24 修复：携弹者永远不走狙击位
                 {
                     // 先上主街水塔压制中路，30 秒后跳下参与进攻
                     nesting = true; nestPad = new Vector3(-45, 0, 2.1f); nestSpot = new Vector3(-45, 6f, 7.6f); nestLook = new Vector3(30, 3f, 0);
@@ -182,7 +203,15 @@ namespace NeonSiege
                 wantCloseGate = holdZone >= 3 && Random.value < .5f;
                 if (wantCloseGate) f.routeName += "·关门";
                 route = null;
-                if (marksman && Random.value < .6f)
+                if(Crossroads.Five&&f.slot>=3)
+                {
+                    bool north=f.slot==3;
+                    holdSpot=north?new Vector3(13.56f,0,56.32f):new Vector3(15.34f,0,-54.04f);
+                    holdZone=north?0:1;
+                    f.routeName=north?"北岸值守":"工坊值守";
+                    wantCloseGate=nesting=false;
+                }
+                else if (marksman && Random.value < .6f)
                 {
                     // 守方神射手：走东侧楼梯上市场楼顶（横幅挡住主街西段，只控中庭和主街东段），或者上奶油平台看两个连廊口
                     nesting = true; nestLeaveAfter = 999f; wantCloseGate = false;
@@ -201,9 +230,13 @@ namespace NeonSiege
             Vector3 goal; bool sprint = true; Vector3 look;
 
             // Opportunistic interactions
-            if (TryUseInteractables()) return;
+            if (TwinWard.Active)
+            {
+                if(TwinLocker() || TwinTrip(pos))return;
+            }
+            else if (TryUseInteractables()) return;
             // V22 第三期：铆钉先走到破口旁边再补
-            if (Time.time < linkGoalUntil && m.BombCarrier != f)
+            if (!TwinWard.Active && Time.time < linkGoalUntil && m.BombCarrier != f)
             {
                 MoveAlong(linkGoal, true); AimToward(NextCorner(linkGoal) + Vector3.up * 1.4f, 240f, false);
                 return;
@@ -220,7 +253,7 @@ namespace NeonSiege
                 }
                 return;
             }
-            if (ToonAssets.Available && FoodGoals(pos)) return;   // V18：捡食材 / 送菜 / 偷锅 / 吃零食
+            if (!TwinWard.Active && ToonAssets.Available && !(Outer && Time.time-m.liveStartedAt<26) && FoodGoals(pos)) return;   // V18：捡食材 / 送菜 / 偷锅 / 吃零食
 
             if (Match.FFA)   // V17：美食大乱斗 —— 去找最近的对手（偶尔绕路）
             {
@@ -253,8 +286,12 @@ namespace NeonSiege
                     // guard the bomb from nearby cover
                     if (holdSpot == Vector3.zero || Vector3.Distance(holdSpot, m.bombPos) > 14f)
                     {
-                        var spots = Arena.I.anchors[m.plantedSite];
-                        holdSpot = spots[(f.slot + 1) % spots.Length];
+                        if(TwinWard.Active)holdSpot=TwinOrders.Plaza(m.plantedSite,f.slot);
+                        else
+                        {
+                            var spots = Arena.I.anchors[m.plantedSite];
+                            holdSpot = spots[(f.slot + 1) % spots.Length];
+                        }
                     }
                     goal = holdSpot; sprint = false;
                     look = Time.time - heardAt < 4f ? lastKnown : LookFallback(m.bombPos + (m.bombPos - pos).normalized * 6f);
@@ -272,12 +309,17 @@ namespace NeonSiege
                 }
                 else
                 {
-                    goal = RouteGoal();
+                    goal = TwinWard.Active ? TwinMove() : RouteGoal();
                     if (m.BombCarrier != null && m.BombCarrier != f && route != null && routeIdx >= route.Length - 1)
                     {
                         // escort: hold near the site while the carrier comes in
-                        var spots = Arena.I.anchors[SiteOf(route)];
-                        goal = spots[f.slot % spots.Length]; sprint = false;
+                        if(TwinWard.Active)goal=TwinOrders.Plaza(SiteOf(route),f.slot);
+                        else
+                        {
+                            var spots = Arena.I.anchors[SiteOf(route)];
+                            goal = spots[f.slot % spots.Length];
+                        }
+                        sprint = false;
                     }
                     look = Time.time - heardAt < 3f ? lastKnown : LookFallback(NextCorner(goal));
                 }
@@ -300,8 +342,8 @@ namespace NeonSiege
                 else
                 {
                     if (wantCloseGate && TryCloseGate(pos)) return;   // V22 第二期：守方关口位去盖蒸笼门
-                    if (Time.time >= nextRotateCheck) { nextRotateCheck = Time.time + 1f; ConsiderRotate(); }
-                    goal = holdSpot; sprint = FlatDist(goal, pos) > 10f;
+                    if (!TwinWard.Active && Time.time >= nextRotateCheck&&(!Outer||Time.time-m.liveStartedAt>27)) { nextRotateCheck = Time.time + 1f; ConsiderRotate(); }
+                    goal = TwinWard.Active ? TwinMove() : holdSpot; sprint = FlatDist(goal, pos) > 10f;
                     if (FlatDist(goal, pos) < 1.2f)
                     {
                         f.botCrouch = Random.value < .002f ? !f.botCrouch : f.botCrouch;
@@ -401,9 +443,20 @@ namespace NeonSiege
             if (Match.I.autoplay) Debug.Log("NEON_GATE_GIVEUP r" + Match.I.round + " " + f.Hero.name + " → " + f.routeName);
         }
 
+        // 如果从已断的桥上掉下来，落地后接回同一路线的下一个地面点。
+        internal static int AfterBridgeFall(Vector3[] track, int index, Vector3 pos)
+        {
+            if (index < 0 || index >= track.Length || track[index].y < 1f || pos.y >= Arena.FloorTop-1.6f) return index;
+            if (FlatDist(track[index],pos) > 6f || !BridgeGoneNear(new Vector3(pos.x,Arena.FloorTop,pos.z))) return index;
+            int ground = index;
+            while (ground < track.Length && track[ground].y >= 1f) ground++;
+            return ground < track.Length ? ground : index;
+        }
+
         Vector3 RouteGoal()
         {
             if (route == null) return Arena.SiteA;
+            routeIdx = AfterBridgeFall(route, routeIdx, f.transform.position);
             if (routeIdx < route.Length)
             {
                 Vector3 wp = route[routeIdx];
@@ -452,6 +505,7 @@ namespace NeonSiege
             if (m.autoplay) Debug.Log("NEON_CARRIER_DIRECT r" + m.round + " " + f.Hero.name + " stalled=" + stalled + " site=" + site + " pos=" + pos.ToString("F0"));
         }
 
+        bool Outer=>f.routeName=="汽水港A"||f.routeName=="巧克力工坊B"||f.routeName=="北岸值守"||f.routeName=="工坊值守";
         void ConsiderRotate()
         {
             // Rotate to a site where enemies were heard/seen recently, or where the bomb carrier was revealed.
@@ -469,6 +523,12 @@ namespace NeonSiege
         bool TryUseInteractables()
         {
             Vector3 pos = f.transform.position;
+            if(Crossroads.Five&&f.pocket==0&&!Match.I.Planted&&Match.I.BombCarrier!=f)
+            {
+                var pickup=Interactable.Nearest(f);
+                if(pickup is SteamCart||pickup is Snack||pickup is KitchenStation ks&&ks.kind!=KitchenStation.Kind.Oven)
+                {f.botUse=true;return true;}
+            }
             if (TryProps(pos)) return true;   // V24
             // closed shutter on our path → open it（V22：蒸笼门 4 秒掀不开就改走墙洞）
             foreach (var s in Arena.I.shutters)
@@ -728,6 +788,10 @@ namespace NeonSiege
                 { corners = path.corners; cornerIdx = 0; }
                 else { corners = new[] { goal }; cornerIdx = 0; }
             }
+            // 首点是脚下采样在地面的投影。碎块比网格高出 1 m 以上时，
+            // 朝正下方移动会得到零水平速度。只跳过贴脚下的起点，保留上楼和终点判断。
+            if (cornerIdx == 0 && corners.Length > 1 && corners[0].y < f.transform.position.y &&
+                FlatDist(corners[0], f.transform.position) < .55f) cornerIdx++;
             while (cornerIdx < corners.Length && FlatDist(corners[cornerIdx], f.transform.position) < .55f && Mathf.Abs(corners[cornerIdx].y - f.transform.position.y) < 1f) cornerIdx++;
             if (cornerIdx >= corners.Length) return;
             Vector3 dir = corners[cornerIdx] - f.transform.position;
@@ -735,6 +799,8 @@ namespace NeonSiege
             if (dir.y > .5f && FlatDist(corners[cornerIdx], f.transform.position) < .7f) { while (cornerIdx < corners.Length - 1 && corners[cornerIdx].y > f.transform.position.y + .5f && FlatDist(corners[cornerIdx], f.transform.position) < .9f) cornerIdx++; }
             dir.y = 0;
             f.botMove = dir.normalized;
+            // 从临时停留点重新加入分组时恢复正常移动。
+            if(TwinWard.Active && allowSprint && FlatDist(goal,f.transform.position)>6f) f.botCrouch=false;
             f.botSprint = allowSprint && FlatDist(goal, f.transform.position) > 8f && Time.time - heardAt > 2f;
         }
 
@@ -856,7 +922,7 @@ namespace NeonSiege
             if (f.botMove.sqrMagnitude > .1f && Vector3.Distance(stuckPos, f.transform.position) < .4f)
             {
                 f.botJump = true; repathAt = 0; strafeSign = -strafeSign;
-                if (route != null && routeIdx < route.Length - 1 && Random.value < .5f) routeIdx++;
+                if (!TwinWard.Active && route != null && routeIdx < route.Length - 1 && Random.value < .5f) routeIdx++;
             }
             stuckPos = f.transform.position; stuckAt = Time.time + 1.2f;
         }
@@ -1013,7 +1079,7 @@ namespace NeonSiege
         {
             EmberReroute();
             if (!Skills.CanUse(f)) return;
-            if (TryLinkSkill(visible)) return;
+            if (!TwinWard.Active && TryLinkSkill(visible)) return;
             var m = Match.I;
             Vector3 pos = f.transform.position;
             Vector3 objective = m.Planted ? m.bombPos : Attacker && route != null ? route[route.Length - 1] : holdSpot;

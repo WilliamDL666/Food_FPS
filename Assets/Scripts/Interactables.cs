@@ -472,6 +472,17 @@ namespace NeonSiege
         readonly Dictionary<Fighter, float> cooldown = new Dictionary<Fighter, float>();
         readonly Dictionary<Fighter, Vector3> prevPos = new Dictionary<Fighter, Vector3>();
         public static readonly List<JumpPad> All = new List<JumpPad>();   // V22 第三期：可乐弹射联动点
+        internal int TrackedCount => prevPos.Count;
+        internal static void ResetRoster()
+        {
+            foreach (var pad in All)
+            {
+                if (!pad) continue;
+                pad.cooldown.Clear();
+                pad.prevPos.Clear();
+            }
+            LastLaunched = null; LastLaunchAt = -9; LastWasCola = false; LastLaunchPos = Vector3.zero;
+        }
         public static bool TestAllowBots;   // 测试 / 截图用：让脚本控制的 AI 也能踩弹射板
         public static Fighter LastLaunched; public static Vector3 LastLaunchPos; public static float LastLaunchAt = -9; public static bool LastWasCola;
         void OnEnable() { All.Add(this); }
@@ -514,7 +525,7 @@ namespace NeonSiege
             ring.localScale = new Vector3(1.4f, .02f, 1.4f) * (1f + .08f * Mathf.Sin(Time.time * 6f));
             if (jellyRoot != null)
             {
-                wobbleT += Time.deltaTime; float w = Mathf.Exp(-wobbleT * 5f) * Mathf.Cos(wobbleT * 22f) + .04f * Mathf.Sin(Time.time * 4f);
+                wobbleT += Time.deltaTime; float w = CandyFeedback.Calm?0:Mathf.Exp(-wobbleT * 5f) * Mathf.Cos(wobbleT * 22f) + .04f * Mathf.Sin(Time.time * 4f);
                 jellyRoot.localScale = new Vector3(1f + .25f * w, 1f - .45f * w, 1f + .25f * w);
             }
             if (Match.I == null) return;
@@ -542,7 +553,9 @@ namespace NeonSiege
                 cooldown[f] = Time.time + 1f;
                 Vector3 v = WorldLaunch;
                 if (cola) v = Links.ColaLaunch(f, this, v);
+                if(TryGetComponent<Confection>(out var sweet))sweet.Bounce(v);
                 LastLaunched = f; LastLaunchPos = f.transform.position; LastLaunchAt = Time.time; LastWasCola = cola;
+                if(Tutorial.Active)Tutorial.Runner.PadResult(f,this,cola);
                 f.Launch(v);
                 Fx.Burst(transform.position + Vector3.up * .2f, Vector3.up, new Color(.4f, .9f, 1f), 30, 6, .1f, .5f, 0);
                 if (jellyRoot != null) { wobbleT = 0; Sfx.Play("food_boing", transform.position, 1f, Random.Range(.95f, 1.05f), 1f, 35f); }
