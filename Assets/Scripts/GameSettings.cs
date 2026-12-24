@@ -14,6 +14,7 @@ namespace NeonSiege
         public static bool MinimapRotate = true;   // V23 b：小地图跟随视角旋转（拍板 2 乙）；关 = 北向固定
         public static int IngredientGuide = 0;      // V23 b：食材指引 0 全部 / 1 只小地图 / 2 关
         public static bool LowMotion, Brisk, ClassicStamina;
+        public static int HitPower = 1;   // V43：打击力度 0 轻 / 1 标准 / 2 重
         static bool loaded;
 
         public static void Load()
@@ -21,6 +22,7 @@ namespace NeonSiege
             if (loaded) return; loaded = true;
             LowMotion = PlayerPrefs.GetInt("ns_lowMotion",0)==1;
             Brisk = PlayerPrefs.GetInt("ns_brisk",0)==1;
+            HitPower = Mathf.Clamp(PlayerPrefs.GetInt("ns_hitpower",1),0,2);
             ClassicStamina = PlayerPrefs.GetInt("ns_arc",0)==1;
             Sensitivity = PlayerPrefs.GetFloat("ns_sens", 2f);
             AdsSensitivity = PlayerPrefs.GetFloat("ns_ads", 1f);
@@ -42,6 +44,7 @@ namespace NeonSiege
             PlayerPrefs.SetInt("ns_maprot", MinimapRotate ? 1 : 0); PlayerPrefs.SetInt("ns_ingguide", IngredientGuide);
             PlayerPrefs.SetInt("ns_lowMotion",LowMotion?1:0);
             PlayerPrefs.SetInt("ns_brisk",Brisk?1:0);
+            PlayerPrefs.SetInt("ns_hitpower",HitPower);
             PlayerPrefs.SetInt("ns_arc",ClassicStamina?1:0);
             PlayerPrefs.Save();
             Apply();

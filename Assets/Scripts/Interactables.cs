@@ -23,13 +23,14 @@ namespace NeonSiege
         protected abstract void Complete(Fighter f);
         public virtual void ResetRound() { progress = 0; user = null; }
         public virtual Vector3 Anchor { get { return transform.position; } }
+        public virtual bool Extra => false;   // V44：街头装置。范围内有别的交互物时让位
 
         public bool Hold(Fighter f, float dt)
         {
             if (!Usable(f)) return false;
             if (user != f) { user = f; progress = 0; OnStart(f); }
             progress += dt;
-            if (progress >= holdTime) { progress = 0; user = null; Complete(f); return true; }
+            if (progress >= holdTime) { progress = 0; user = null; if (f.human && !Extra) ToyFx.Done(Anchor); Complete(f); return true; }
             return false;
         }
         protected virtual void OnStart(Fighter f) { Sfx.Play("computerNoise", transform.position, .6f, 1f, 1f, 25f); }
@@ -42,7 +43,7 @@ namespace NeonSiege
             {
                 if (i == null || !i.isActiveAndEnabled || !i.Usable(f)) continue;
                 float d = Vector3.Distance(i.Anchor, f.transform.position + Vector3.up * .9f);
-                if (d < i.range && d < bd) { bd = d; best = i; }
+                if (d < i.range && d + (i.Extra ? 100f : 0f) < bd) { bd = d + (i.Extra ? 100f : 0f); best = i; }
             }
             return best;
         }
@@ -302,7 +303,7 @@ namespace NeonSiege
     // ---------------------------------------------------------------- 爆炸桶：被击中后 0.5 s 引信，爆炸伤害所有人
     public class ExplosiveBarrel : MonoBehaviour, IDamageable
     {
-        float hp = 30, fuseAt = -1; GameObject visual; Collider col; Fighter lastHitter; Light warn;
+        float hp = 30, fuseAt = -1; Transform keg; float hitT = 9; GameObject visual; Collider col; Fighter lastHitter; Light warn;
         public void Build()
         {
             visual = Arena.Model("PH/Barrel_01/Barrel_01") ?? GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -317,25 +318,43 @@ namespace NeonSiege
             warn = new GameObject("引信").AddComponent<Light>(); warn.transform.SetParent(transform, false); warn.transform.localPosition = Vector3.up * 1.1f;
             warn.color = new Color(1f, .4f, .1f); warn.range = 4; warn.intensity = 0;
         }
-        public void ResetRound() { hp = 30; fuseAt = -1; visual.SetActive(true); col.enabled = true; warn.intensity = 0; }
+        // V44：换成汽水桶外观。要等光照贴图按渲染器顺序匹配完再加，所以不放在 Build 里
+        internal bool Dressed => keg != null;
+        internal void Dress()
+        {
+            if (keg != null || (keg = ToyFx.Look("Keg", V24.Root.transform, 1f)) == null) return;   // 不挂在 Arena 下面，免得打乱光照贴图的顺序
+            keg.SetPositionAndRotation(transform.position, transform.rotation);
+            foreach (var r in GetComponentsInChildren<Renderer>()) r.enabled = false;
+            visual = keg.gameObject;
+        }
+        public void ResetRound() { hp = 30; fuseAt = -1; hitT = 9; if (keg != null) { keg.localScale = Vector3.one; keg.localRotation = Quaternion.identity; } visual.SetActive(true); col.enabled = true; warn.intensity = 0; }
         public bool TakeDamage(float amount, Fighter source, bool explosive)
         {
             if (hp <= 0 && fuseAt < 0) return false;
             if (source != null) lastHitter = source;
-            hp -= amount;
+            hp -= amount; hitT = 0; if (keg != null) ToyFx.Leak(transform.position + Vector3.up * .7f, 5);
             if (hp <= 0 && fuseAt < 0) { fuseAt = Time.time + (explosive ? .15f : .55f); Sfx.Play("thrusterFire", transform.position, .8f, 1.6f, 1f, 30f); }
             return true;
         }
+        float leakAt;
+        // 挨打晃一下；点着以后越鼓越大
+        void Swell()
+        {
+            hitT += Time.deltaTime; float w = CandyFeedback.Calm ? 0 : Mathf.Exp(-hitT * 7) * Mathf.Sin(hitT * 38), k = fuseAt > 0 ? Mathf.Clamp01(1 - (fuseAt - Time.time) / .55f) : 0;
+            float j = k > 0 && !CandyFeedback.Calm ? Mathf.Sin(Time.time * 70) * 3f * k : 0; keg.localRotation = Quaternion.Euler(9f * w + j, 0, 7f * w - j); keg.localScale = new Vector3(1 + .24f * k, 1 + .1f * k - .05f * w, 1 + .24f * k);
+        }
         void Update()
         {
+            if (keg != null) Swell();
             if (fuseAt < 0) return;
             warn.intensity = Mathf.Repeat(Time.time * 12, 1) < .5f ? 5 : 0;
-            if (Random.value < .6f) Fx.Burst(transform.position + Vector3.up * 1f, Vector3.up, new Color(1f, .6f, .2f), 2, 3, .05f, .3f, .5f);
+            if (keg != null) { if (Time.time >= leakAt) { leakAt = Time.time + .06f; ToyFx.Leak(transform.position + Vector3.up, 3); } }
+            else if (Random.value < .6f) Fx.Burst(transform.position + Vector3.up * 1f, Vector3.up, new Color(1f, .6f, .2f), 2, 3, .05f, .3f, .5f);
             if (Time.time < fuseAt) return;
             fuseAt = -1; warn.intensity = 0;
             visual.SetActive(false); col.enabled = false;
             Vector3 p = transform.position + Vector3.up * .5f;
-            Fx.Explosion(p, 4.5f);
+            Fx.Explosion(p, 4.5f); if (keg != null) ToyFx.KegPop(p);
             if (Match.I != null)
             {
                 foreach (var f in Match.I.fighters)
@@ -558,6 +577,7 @@ namespace NeonSiege
                 if(Tutorial.Active)Tutorial.Runner.PadResult(f,this,cola);
                 f.Launch(v);
                 Fx.Burst(transform.position + Vector3.up * .2f, Vector3.up, new Color(.4f, .9f, 1f), 30, 6, .1f, .5f, 0);
+                if (ToonAssets.Available) ToyFx.Bounce(transform.position, v);
                 if (jellyRoot != null) { wobbleT = 0; Sfx.Play("food_boing", transform.position, 1f, Random.Range(.95f, 1.05f), 1f, 35f); }
                 else Sfx.Play("thrusterFire", transform.position, 1f, 1.4f, 1f, 35f);
             }

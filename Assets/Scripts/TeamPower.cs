@@ -113,6 +113,7 @@ namespace NeonSiege
                 Fx.Shockwave(s.target,Radius,Tint,.71f);
                 UltFx.GroundRing(s.target,Radius,Tint,s.role==Role.Ember?2.52f:s.role==Role.Phantom?1.1f:.73f,.16f);
             }
+            SkillSugar.Team(s.role,s.target,s.role==Role.Rivet?1.42f:Radius,Tint,0,caster.human);   // V43：立体碎块标出范围
             Position(0);
             if(Match.I.autoplay)Debug.Log($"NEON_TEAM_X round={Match.I.round} role={s.role} allies={affected} rescue={Pending}");
             return true;
@@ -197,6 +198,7 @@ namespace NeonSiege
             if(cast.beats>=3)next=100;
             Fx.Shockwave(cast.target,Radius,Tint,.36f);
             Fx.Burst(cast.target+Vector3.up*.22f,Vector3.up,Tint,36,5,.13f,.53f,-2);
+            SkillSugar.Team(role,cast.target,Radius,Tint,cast.beats,caster.human);
             Sfx.Play(role==Role.Ember?"food_confetti":role==Role.Raven?"food_sushi":"glitch",cast.target,.8f,1+cast.beats*.08f,1,42);
             foreach(var f in Match.I.fighters)
             {

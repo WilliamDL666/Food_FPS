@@ -91,8 +91,7 @@ namespace NeonSiege
         // 击杀：角色"噗"地变成一团彩带和糖粒
         public static void KillPop(Vector3 at)
         {
-            for (int i = 0; i < Confetti.Length; i++) Fx.Burst(at, Vector3.up, Confetti[i], 14, 6.5f, .07f, 1.2f, .9f);
-            Fx.Burst(at, Vector3.up, Color.white, 10, 3f, .22f, .5f, -.1f, Fx.Smoke);
+            HitFeel.PartyPop(at);
             Sfx.Play("food_confetti", at, 1f, Random.Range(.95f, 1.08f), 1f, 40f);
         }
 
@@ -101,7 +100,6 @@ namespace NeonSiege
         {
             var th = For(w);
             Splat(point, normal, th.splat, th.splatSize * (w != null && w.pellets > 1 ? .8f : 1f));
-            Fx.Burst(point, normal, th.splat, 6, 2.2f, .045f, .45f, 1.2f);
             if (Random.value < .6f) Sfx.Play("food_splat", point, .5f, Random.Range(.9f, 1.15f), 1f, 28f);
             V28Fx.Impact(point, normal, w);   // V28：冲击圈 + 食物碎块
         }

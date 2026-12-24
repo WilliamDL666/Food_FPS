@@ -152,12 +152,12 @@ namespace NeonSiege
         {
             return Piece("Twin42"+name,parent,at,yaw);
         }
-        internal Transform Piece(string key,Transform parent,Vector3 at,float yaw=0)
+        internal Transform Piece(string key,Transform parent,Vector3 at,float yaw=0,bool still=false)
         {
             var t=ToyStreet.Add(key,parent,at,yaw);
             if(!t)throw new InvalidOperationException("双环街区模型缺失 "+key);
             bool distant=key=="Twin42Horizon";
-            bool fixedPart=!ready && (key.StartsWith("Twin42Wall") || key=="Twin42Kerbs" ||
+            bool fixedPart=!ready && (still || key.StartsWith("Twin42Wall") || key=="Twin42Kerbs" ||
                 (parent.GetComponent<TwinStreet>() && !key.Contains("Cruise") && key!="H40Ferry" &&
                  key!="Twin42Terraces" && key!="Twin42Railings"));
             foreach(var r in t.GetComponentsInChildren<MeshRenderer>(true))
@@ -242,6 +242,7 @@ namespace NeonSiege
         internal void ResetRound()
         {
             foreach(var s in supplies)s.ResetRound();
+            StreetToy.ResetAll();
             TwinSupply.ResetStock();
             SteamCloud.ResetSuppression();
             V30.ClearCams();

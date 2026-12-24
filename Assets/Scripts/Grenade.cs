@@ -82,8 +82,8 @@ namespace NeonSiege
             {
                 Sfx.Play("food_fizz", p, 1f, Random.Range(.95f, 1.05f), 1f, 60f);
                 var soda = new Color(.35f, .85f, 1f);
-                Fx.Burst(p, Vector3.up, soda, 50, 8f, .09f, 1f, 1.2f); Fx.Burst(p, Vector3.up, new Color(1f, .92f, .35f), 25, 6f, .07f, .9f, 1.2f);
-                Fx.Burst(p, Vector3.up, Color.white, 20, 4f, .25f, .8f, -.3f, Fx.Smoke);
+                SugarBits.Cloud(p + Vector3.up * .2f, Vector3.up, 9, 1.3f, .75f, .8f, soda);   // V43：汽水泡沫
+                SugarBits.Fly(Bit.Boba, p, Vector3.up * 1.5f, 8, 8f, .12f, 1.1f, Color.white); Fx.Burst(p, Vector3.up, soda, 24, 8f, .09f, 1f, 1.2f);
                 for (int i = 0; i < 10; i++)   // 汽水溅一地
                 {
                     Vector2 rr = Random.insideUnitCircle * Radius * .6f;
@@ -106,7 +106,7 @@ namespace NeonSiege
                     float dmg = MaxDamage * Mathf.Clamp01(1f - d / rad) * (f == owner ? .5f : 1f);
                     if (dmg < 4f) continue;
                     DamageCtx.Set(DamageKind.Grenade, ToonAssets.Available ? "汽水罐手雷" : "手雷"); f.ReceiveDamage(dmg, owner, p, false, true);
-                    if (owner != null && owner.human && f != owner) { owner.hitMarkerUntil = Time.time + .25f; owner.hitMarkerHead = false; owner.hitMarkerKill = !f.alive; Fx.AddNumber(f.Chest, dmg, false, false, !f.alive, f); }
+                    if (owner != null && owner.human && f != owner) { owner.hitMarkerUntil = Time.time + .25f; owner.hitMarkerHead = false; owner.hitMarkerKill = !f.alive; if (HitFeel.On) { owner.sugar.Gun = "food_hit_fs12"; owner.sugar.Show(f.alive ? SugarCue.Touch : SugarCue.Finish, false, Time.time); HitFeel.Stop(f.alive ? HitFeel.Beat.Heavy : HitFeel.Beat.Blast); } Fx.AddNumber(f.Chest, dmg, false, false, !f.alive, f); }
                 }
             var hitProps = new System.Collections.Generic.HashSet<IDamageable>();
             foreach (var t in Physics.OverlapSphere(p, Radius * .7f))

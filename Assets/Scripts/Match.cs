@@ -72,10 +72,10 @@ namespace NeonSiege
         public bool CanAct { get { return phase == Phase.Live; } }
         float hitstopUntil;
         // Brief time freeze on the player's kills (打击感). Disabled for automated runs.
-        public void RequestHitstop()
+        public void RequestHitstop(float seconds = .06f)
         {
-            if (autoplay || testMode) return;
-            hitstopUntil = Time.unscaledTime + .06f; Time.timeScale = .15f;
+            if (autoplay || testMode || Time.timeScale <= 0 || (ui != null && ui.Blocking)) return;   // V43：时长分档；暂停 / 菜单里不插手时间
+            hitstopUntil = Mathf.Max(hitstopUntil, Time.unscaledTime + seconds); Time.timeScale = .06f;
         }
         public bool CanLeaveSpawn { get { return phase != Phase.Prep; } }
         public bool Planted { get { return bomb == BombState.Planted; } }
@@ -118,6 +118,7 @@ namespace NeonSiege
             BerryMarket.Interior();
             ToyStreet.Build(arena);
             if(Harbour.I){Harbour.I.Finish(arena);Confection.Build(arena);MilkCloud.Dress(arena);}
+            try { StreetToy.DressOld(arena); } catch (System.Exception e) { Debug.LogWarning("NEON_V44 dress failed: " + e); }   // V44：旧图街头装置 + 气球
             V30.Dress(arena);              // V30：监控道具 + 道具随机位置（记下原位、算候选点）
             TwinWard.Prepare(arena,beforeArena,(Arg("-neonTests") && !Arg("-neonTwinsOnly"))
                 || (Arg("-neonShots") && !Arg("-neonTwinShots")) || Arg("-neonHarbourWalk"));

@@ -472,23 +472,13 @@ namespace NeonSiege
         public static void HitFood(Vector3 point, Vector3 back, WeaponSpec w, bool head, Fighter victim)
         {
             string id = w != null ? w.id : "";
-            switch (id)
-            {
-                case "SMG-7": Fx.Burst(point, back + Vector3.up * .3f, new Color(.22f, .12f, .08f), 5, 3f, .09f, .7f, 1.6f); break;             // 珍珠
-                case "AR-9": Fx.Burst(point, back + Vector3.up * .5f, new Color(1f, .95f, .75f), 6, 3.5f, .1f, .7f, 1.2f); break;               // 爆米花
-                case "LMG-2": Fx.Burst(point, back, new Color(1f, .97f, .9f), 6, 2.5f, .06f, .5f, 1.4f); Fx.Burst(point, back, new Color(1f, .5f, .3f), 3, 2f, .1f, .5f, 1.4f); break;   // 米粒 + 鱼片
-                case "DMR-3": Fx.Burst(point, back, new Color(.95f, .1f, .15f), 4, 3f, .12f, .6f, 1.4f); break;                                // 山楂
-                case "FS-12": Fx.Burst(point, back, new Color(1f, .95f, .82f), 5, 2.5f, .1f, .6f, 1.4f); break;                                // 饺子皮
-                case "BR-5": Fx.Burst(point, back, new Color(1f, .62f, .82f), 8, 2f, .1f, .5f, .9f); break;                                    // 奶油
-                default:   // 番茄酱：地上溅一摊
-                    if (victim != null && Physics.Raycast(victim.transform.position + Vector3.up * .3f, Vector3.down, out RaycastHit g, 1.5f, ~0, QueryTriggerInteraction.Ignore) && Random.value < .5f)
-                    { var q = FoodFx.Splat(g.point, g.normal, new Color(.95f, .15f, .12f), .5f); if (q != null) Object.Destroy(q, 6f); }
-                    break;
-            }
+            // V43：碎块改成立体模型（HitFeel.Body）；这里只留番茄酱在地上溅一摊
+            if ((id == "P-9" || id == "") && victim != null && Random.value < .5f && Physics.Raycast(victim.transform.position + Vector3.up * .3f, Vector3.down, out RaycastHit g, 1.5f, ~0, QueryTriggerInteraction.Ignore))
+            { var q = FoodFx.Splat(g.point, g.normal, new Color(.95f, .15f, .12f), .5f); if (q != null) Object.Destroy(q, 6f); }
             if (head && victim != null)
             {
                 Sfx.Play("food_bonk", point, .6f, 1.6f, 1f, 25f);   // 爆头"啵"
-                SkillPop.World(victim.Head + Vector3.up * .45f, "★ ★", new Color(1f, .88f, .25f), victim.transform, .7f);
+                if (!SugarBits.Ready) SkillPop.World(victim.Head + Vector3.up * .45f, "★ ★", new Color(1f, .88f, .25f), victim.transform, .7f);   // V43：改冒立体星星
             }
         }
         public static string Verb(WeaponSpec w, DamageKind k, bool head)
@@ -717,7 +707,8 @@ namespace NeonSiege
             var col = gameObject.AddComponent<BoxCollider>(); col.size = k == Kind.Freezer ? new Vector3(1.3f, 1.5f, .9f) : new Vector3(1f, 1.8f, 1f); col.center = new Vector3(0, col.size.y / 2, 0);
             var ob = gameObject.AddComponent<NavMeshObstacle>(); ob.shape = NavMeshObstacleShape.Box; ob.size = col.size; ob.center = col.center; ob.carving = true;
             look = new GameObject("外观").transform; look.SetParent(transform, false);
-            if (k == Kind.Freezer)
+            if (ToonAssets.Available && Dressed(k)) { }   // V44：新模型
+            else if (k == Kind.Freezer)
             {
                 var m = Arena.Model("Toon/Kitchen/Freezer");
                 if (m != null) { foreach (var c in m.GetComponentsInChildren<Collider>()) Destroy(c); Arena.Fit(m, new Vector3(0, 1.45f, 0)); m.transform.SetParent(look, false); }
@@ -735,6 +726,28 @@ namespace NeonSiege
             }
             lookScale = look.localScale;
         }
+        Transform ice, heap, roof, kettle; float hitT = 9; Vector3 roofAt;
+        bool Dressed(Kind k)
+        {
+            if (k == Kind.Freezer)
+            {
+                if (ToyFx.Look("Freezer", look, 1f) == null) return false;
+                ice = ToyFx.Look("FreezerIce", transform, 1f); ice.gameObject.SetActive(false); Label(look, "冰淇淋冰柜 · 射爆结冰", new Color(.55f, .85f, 1f), 1.95f); return true;
+            }
+            if (ToyFx.Look("Popcorn", look, .8f) == null) return false;
+            heap = ToyFx.Look("PopcornHeap", look, .8f); kettle = ToyFx.Look("PopcornKettle", look, .8f); roof = ToyFx.Look("PopcornRoof", look, .8f);
+            heap.localPosition = Vector3.up * .92f * .9f; kettle.localPosition = Vector3.up * 1.48f * .9f; roofAt = roof.localPosition = Vector3.up * 1.6f * .9f;
+            foreach (Transform t in look) t.localScale = new Vector3(.8f, .9f, .8f);
+            Label(look, "爆米花机 · 射爆起烟", new Color(1f, .85f, .3f), 2.1f); return true;
+        }
+        void Update()   // 挨打弹一下，爆米花堆和顶棚跟着跳
+        {
+            if (broken || look == null || hitT > 1.2f || !ToonAssets.Available) return;
+            hitT += Time.deltaTime; float m = CandyFeedback.Calm ? .3f : 1f, w = hitT > 1.2f ? 0 : Mathf.Exp(-hitT * 5.5f) * Mathf.Sin(hitT * 34) * m, d = 1 - Mathf.Clamp01(hp / (kind == Kind.Freezer ? V24.FreezerHp : V24.PopcornHp));
+            look.localRotation = Quaternion.Euler(5f * w, 0, 4f * w); look.localScale = Vector3.Scale(lookScale, new Vector3(1 + .07f * w, 1 - .1f * w, 1 + .07f * w));
+            if (roof == null) return;
+            roof.localPosition = roofAt + Vector3.up * Mathf.Abs(w) * (.12f + .2f * d); roof.localRotation = Quaternion.Euler(7f * w, 0, -9f * w); kettle.localRotation = Quaternion.Euler(40f * w, 0, 0); heap.localScale = new Vector3(.8f, .9f * (1 + .35f * d + .2f * w), .8f);
+        }
         static void Box(Transform p, Vector3 lp, Vector3 s, Color c, float glow) { var o = GameObject.CreatePrimitive(PrimitiveType.Cube); Destroy(o.GetComponent<Collider>()); o.transform.SetParent(p, false); o.transform.localPosition = lp; o.transform.localScale = s; o.GetComponent<Renderer>().sharedMaterial = Arena.Glow(c, glow); }
         static void Ball(Transform p, Vector3 lp, float s, Color c) { var o = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(o.GetComponent<Collider>()); o.transform.SetParent(p, false); o.transform.localPosition = lp; o.transform.localScale = Vector3.one * s; o.GetComponent<Renderer>().sharedMaterial = Arena.Glow(c, .6f); }
         static void Label(Transform p, string s, Color c, float y)
@@ -749,6 +762,7 @@ namespace NeonSiege
         public void ResetRound()
         {
             broken = false; hp = kind == Kind.Freezer ? V24.FreezerHp : V24.PopcornHp;
+            hitT = 9; if (ice != null) ice.gameObject.SetActive(false); if (roof != null) { roof.localPosition = roofAt; roof.localRotation = Quaternion.identity; heap.localScale = new Vector3(.8f, .9f, .8f); }
             if (look != null) { look.gameObject.SetActive(true); look.localScale = lookScale; look.localRotation = Quaternion.identity; }
             var c = GetComponent<Collider>(); if (c != null) c.enabled = true;
         }
@@ -758,7 +772,8 @@ namespace NeonSiege
             hp -= amount * (explosive ? 2f : 1f); lastHitAt = Time.time;
             if (kind == Kind.Freezer) { Sfx.Play("impactGlass_heavy", Center, .3f, 1.8f, 1f, 25f); Fx.Burst(Center, Vector3.up, new Color(.8f, .95f, 1f), 5, 2f, .05f, .4f, 1f); }
             else { Sfx.Play("food_popcorn", Center, .5f, 1.2f, 1f, 25f); Fx.Burst(Center + Vector3.up * .3f, Vector3.up, new Color(1f, .93f, .65f), 4, 2.5f, .08f, .5f, 1f); }
-            if (look != null) look.localScale = lookScale * (1f + .05f * Mathf.Sin(Time.time * 50f));
+            if (ToonAssets.Available) { hitT = 0; ToyFx.PropHit(Center, kind == Kind.Freezer); }
+            else if (look != null) look.localScale = lookScale * (1f + .05f * Mathf.Sin(Time.time * 50f));
             if (hp <= 0) Break(source);
             return true;
         }
@@ -767,6 +782,7 @@ namespace NeonSiege
             broken = true;
             var col = GetComponent<Collider>(); if (col != null) col.enabled = false;
             Vector3 g = Skills.GroundAt(transform.position + Vector3.up * .5f);
+            if (ToonAssets.Available) { ToyFx.PropBreak(Center, kind == Kind.Freezer); if (ice != null) { ice.gameObject.SetActive(true); if (isActiveAndEnabled) StartCoroutine(ToyFx.Grow(ice)); } }
             if (kind == Kind.Freezer)
             {
                 SlickZone.Spawn("冰淇淋冰面", g, V24.IceRadius, V24.IceLife, V24.IceAccel, 0, null, new Color(.75f, .93f, 1f, .5f), "impactGlass_heavy");

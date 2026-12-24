@@ -61,7 +61,10 @@ namespace NeonSiege
             int n=0;
             foreach(var spec in w.plan.stalls)
             {
-                var t=w.Piece(spec.id,transform,spec.Position,spec.yaw);
+                // 碰撞体留在外层不动，外观挂在里面晃（V44）。
+                var t=new GameObject(spec.id).transform;
+                t.SetParent(transform,false);t.localPosition=spec.Position;t.localRotation=Quaternion.Euler(0,spec.yaw,0);
+                StreetToy.Dress(t,n,spec.id,spec.Size,(key,parent,at)=>w.Piece(key,parent,at,0,key.StartsWith("Toy44")&&!key.Contains("Cap")||key==spec.id));
                 t.name="陈列 "+(n++)+" · "+spec.area+" "+spec.id;
                 t.localScale=Vector3.one*spec.scale;
                 var box=t.gameObject.AddComponent<BoxCollider>();
@@ -136,6 +139,7 @@ namespace NeonSiege
             Place("TwistBridge",-45,.2f,24.9f,90,1.04f);
             Place("TwistBridge",-41,-.17f,-24.51f,90,.974f);
             Place("TwistBridge",56.54f,-.1f,-7.69f,0,1.17f);
+            gameObject.AddComponent<ToyDirector>();
             // 链接楼面的串灯。比地面高，完全独立于可拾取道具。
             Debug.Log($"NEON_TWIN_SCENE fixed={n} boats={boats.Length} belts={lines.Count}");
             Animate(0);

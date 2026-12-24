@@ -12,6 +12,7 @@ namespace NeonSiege
         SugarCue pending;
         float lastSound = -10, shotAt = -10;
         public bool Crown { get; private set; }
+        public string Gun = "food_hit_p9";   // V43：这一下是哪把枪打的（决定命中声）
         public static float Life(SugarCue kind)
         {
             switch (kind)
@@ -53,10 +54,10 @@ namespace NeonSiege
             lastSound=Time.time;
             switch(key)
             {
-                case SugarCue.Finish: Sfx.Ui("food_sugar_finish",.73f); break;
-                case SugarCue.Shell: Sfx.Ui("food_wafer_crunch",.4f,1.24f); Sfx.Ui("food_sugar_split",.7f); break;
-                case SugarCue.Crisp: Sfx.Ui("food_squish",gain*.34f,1.1f); Sfx.Ui("impactBell_heavy",gain*.25f,1.82f); break;
-                default: Sfx.Ui("food_squish",gain*.48f,1.06f); Sfx.Ui("food_sugar_tap",gain*.43f); break;
+                case SugarCue.Finish: Sfx.Ui("food_hit_kill",.8f); Sfx.Ui("food_sugar_finish",.42f); if(Crown)Sfx.Ui("food_hit_crit",.5f); break;
+                case SugarCue.Shell: Sfx.Ui(Gun,.4f); Sfx.Ui("food_wafer_crunch",.4f,1.24f); Sfx.Ui("food_sugar_split",.7f); break;
+                case SugarCue.Crisp: Sfx.Ui(Gun,gain*.42f); Sfx.Ui("food_hit_crit",gain*.6f); break;
+                default: Sfx.Ui(Gun,gain*.62f); Sfx.Ui("food_sugar_tap",gain*.22f); break;
             }
         }
         public static bool Calm => Candy.On && GameSettings.LowMotion;

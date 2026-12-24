@@ -21,7 +21,7 @@ namespace NeonSiege
     }
 
     [RequireComponent(typeof(CharacterController))]
-    public class Fighter : MonoBehaviour, IDamageable
+    public partial class Fighter : MonoBehaviour, IDamageable
     {
         public int team, slot;
         public bool human, alive;
@@ -653,13 +653,20 @@ namespace NeonSiege
                 if (!Skills.SightClear(Eye, e.Chest, e)) continue;
                 best = e; bestD = d;
             }
-            if (best == null) return false;
+            if (best == null) { if (ToonAssets.Available) StreetToy.Slap(this); return false; }   // V44：没拍到人就拍陈列
             bool back = Vector3.Angle(best.transform.forward, transform.forward) < 60f;
             float dmg = back ? 120f : 55f;
             DamageCtx.Set(DamageKind.Melee, ToonAssets.Available ? (back ? "平底锅背刺" : "平底锅") : (back ? "背刺" : "枪托近战"));
             bool killed = best.ReceiveDamage(dmg, this, transform.position, false);
             Sfx.Play(ToonAssets.Available ? "food_bonk" : "impactPunch_heavy", best.Chest, 1f, back ? .8f : 1f, human ? 0f : 1f, 20f);
-            Fx.Burst(best.Chest, -transform.forward, new Color(1f, .2f, .15f), 14, 3f, .06f, .3f, .8f);
+            if (HitFeel.On)
+            {
+                var hitAt = best.Chest - transform.forward * .2f;
+                SugarBits.Rays(hitAt, -transform.forward, back ? 12 : 9, back ? .8f : .6f, .2f, back ? HitFeel.Gold : HitFeel.Berry);
+                SugarBits.Fly(Bit.Star, hitAt, Vector3.up - transform.forward * .4f, back ? 6 : 4, 4.6f, .15f, .8f, HitFeel.Gold); Sfx.Play("food_hit_pan", best.Chest, .8f, back ? .9f : 1f, human ? 0f : 1f, 25f);
+                if (human) { punchRoll -= 3.2f * HitFeel.Power; HitFeel.Stop(killed ? HitFeel.Beat.MeleeKill : HitFeel.Beat.Melee); }
+            }
+            else Fx.Burst(best.Chest, -transform.forward, new Color(1f, .2f, .15f), 14, 3f, .06f, .3f, .8f);
             if (human)
             {
                 hitMarkerUntil = Time.time + (killed ? .4f : .2f); hitMarkerHead = back; hitMarkerKill = killed; hitPunchAt = Time.time;
@@ -828,7 +835,8 @@ namespace NeonSiege
                 if (muzzleLight != null) { muzzleLight.intensity = suppressed ? 1f : 4f; muzzleFlash.enabled = true; muzzleFlash.transform.localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360)); }
                 if (ejectPort != null && W.pellets == 1 && !ToonAssets.Available) Fx.Shell(ejectPort.position, cam.transform.right, cam.transform.up);
                 if (fpsView != null) fpsView.OnShot();
-                if (ToonAssets.Available) { Fx.Burst(muzzle.position, muzzle.forward, FoodFx.For(W).splat, 6, 3.5f, .03f, .3f, .8f); V28.Muzzle(W, muzzle, ejectPort, cam.transform); }   // 枪口喷出一点酱汁 + V28 每枪的食物特效
+                HitFeel.Fire(this, W);   // V43：侧滚 + 视野 + 低频开火声（不改弹道）
+                if (ToonAssets.Available) { V28.Muzzle(W, muzzle, ejectPort, cam.transform); }   // 枪口喷出一点酱汁 + V28 每枪的食物特效
                 else Fx.Burst(muzzle.position, muzzle.forward, new Color(1f, .7f, .35f), suppressed ? 2 : 6, 4, .03f, .12f, 0);
             }
             else if (avatar != null)
@@ -866,13 +874,14 @@ namespace NeonSiege
                 f.damageLog.Add(rec); if (f.damageLog.Count > 30) f.damageLog.RemoveAt(0);
                 if (human) Range.LastHit = rec;
                 bool killed = f.ReceiveDamage(hpDmg, this, transform.position, head, false, armorDmg);
+                bool shellGone = armorHit && f.armor <= 0 && !killed;
                 stats.hits++; if (head) stats.headshots++;
                 if (part == HitPart.Chest) stats.chestHits++; else if (part == HitPart.Stomach) stats.stomachHits++; else if (part == HitPart.Arm) stats.armHits++; else if (part == HitPart.Leg) stats.legHits++;
                 if (Bullet.Current != null && Bullet.Current.dmgMul < 1f) stats.pierced++;
                 stats.armorDamage += rec.armor;
                 FoodState.OnHit(this, f, dmg);
                 V25.OnGunHit(this, f, h.point);   // V25：珍珠弹打中减速 10%
-                if (ToonAssets.Available) V28Fx.BodyHit(h.point, -dir, w, head, armorHit, killed);   // V28：命中溅射 + 星形闪（爆头金星）
+                if (ToonAssets.Available) { V28Fx.BodyHit(h.point, -dir, w, head, armorHit, killed); HitFeel.Body(h.point, -dir, w, head, armorHit, shellGone, f); }   // V28：命中溅射 + 星形闪（爆头金星）
                 if (killed && ToonAssets.Available) { if (human) Collection.AddKill(); else if (Random.value < .35f) Food.Emote("Wave"); }
                 if (ToonAssets.Available && w.id == "BR-5") f.creamUntil = Time.time + .8f;   // 奶油糊在身上：短暂减速
                 if (human)
@@ -881,11 +890,11 @@ namespace NeonSiege
                     bool broke = armorHit && f.armor <= 0 && !killed;
                     if(ToonAssets.Available)
                     {
+                        sugar.Gun=HitFeel.Of(w).hit;
                         sugar.Show(killed?SugarCue.Finish:broke?SugarCue.Shell:head?SugarCue.Crisp:SugarCue.Touch,head,Time.time);
                         if(broke)
                         {
                             armorBreakMarkAt=Time.time;
-                            Fx.Burst(f.Chest,-dir,new Color(.32f,.82f,1),CandyFeedback.Calm?5:16,4,.052f,.34f,1);
                         }
                     }
                     else
@@ -897,15 +906,13 @@ namespace NeonSiege
                         if (killed) Sfx.Ui("confirmation", .5f, 1f);
                     }
                     fovKick += head ? 1.4f : .7f;
+                    if (ToonAssets.Available) HitFeel.Stop(HitFeel.Judge(w, head, shellGone, killed));
                     Fx.AddNumber(h.point, dmg, head, armorHit, killed, f); hitPunchAt = Time.time;
-                    if (killed) { killBanner = (head ? "爆头击杀 " : "击杀 ") + f.Hero.name; killBannerUntil = Time.time + 2.2f; lastVictim = f; lastKillHead = head; roundKills++; Match.I.RequestHitstop(); if(!ToonAssets.Available) Sfx.Ui("impactBell_heavy", .45f, .7f); if(!CandyFeedback.Calm) punchPitch -= 2f; }
+                    if (killed) { killBanner = (head ? "爆头击杀 " : "击杀 ") + f.Hero.name; killBannerUntil = Time.time + 2.2f; lastVictim = f; lastKillHead = head; roundKills++; if(!ToonAssets.Available) Match.I.RequestHitstop(); if(!ToonAssets.Available) Sfx.Ui("impactBell_heavy", .45f, .7f); if(!CandyFeedback.Calm) punchPitch -= 2f; }
                 }
                 if (ToonAssets.Available)
                 {
-                    var th = FoodFx.For(w);
                     V24.HitFood(h.point, -dir, w, head, f);   // V24：命中溅对应的食物（珍珠 / 爆米花 / 番茄酱…），爆头"啵"+ 冒星星
-                    Fx.Burst(h.point, -dir, th.splat, head ? 20 : 12, 3.5f, .07f, .45f, 1.1f);
-                    if (armorHit) Fx.Burst(h.point, -dir, new Color(.5f, .85f, 1f), 5, 2.5f, .04f, .25f, .6f);
                     if (!human) Sfx.Play("food_squish", h.point, .45f, Random.Range(.9f, 1.1f), 1f, 25f);
                 }
                 else Fx.Burst(h.point, -dir, armorHit ? new Color(.4f, .8f, 1f) : new Color(1f, .15f, .15f), head ? 16 : 9, 3f, .06f, .3f, .8f);
@@ -927,6 +934,7 @@ namespace NeonSiege
                 }
                 return false;
             }
+            StreetToy.OnShot(this, h, dir, w);   // V44：街面陈列有反应
             // V20：薄墙可以打穿（伤害打折）
             if (w.wallPen > 0 && h.normal.y < .6f && Bullet.Current != null && Bullet.Current.pierces < 1)
             {
@@ -1027,13 +1035,18 @@ namespace NeonSiege
                 Match.I.OnHit(source, this);
                 if (TryGetComponent(out Bot bot)) bot.Hear(source, from, 2f);
             }
-            if (avatar != null) avatar.Flinch();
+            if (avatar != null)
+            {
+                avatar.Flinch();
+                Vector3 push = transform.position - from; push.y = 0;
+                avatar.Knock(push, Mathf.Clamp((total + Mathf.Max(0, toArmor) * .5f) / 45f, .35f, 1.8f) * (explosive ? 1.5f : 1f), head);   // V43：往子弹飞的方向仰
+            }
             if (human)
             {
                 Sfx.Ui(toArmor > 0 ? "impactPlate_heavy" : "hit_body", toArmor > 0 ? .5f : .75f, toArmor > 0 ? 1.2f : .9f);
                 if (fpsView != null) fpsView.OnHit();
                 Vector3 local = transform.InverseTransformDirection((transform.position - from).normalized);
-                punchPitch -= 2.5f + total * .06f; punchYaw += local.x * 3f;
+                punchPitch -= 2.5f + total * .06f; punchYaw += local.x * 3f; punchRoll -= local.x * Mathf.Clamp(total * .12f, 1.2f, 4.5f) * HitFeel.Power;   // V43：从哪边挨打就往哪边歪
                 Fx.shake = Mathf.Max(Fx.shake, explosive ? .7f : .18f);
             }
             if (hp > 0) return false;
@@ -1054,7 +1067,7 @@ namespace NeonSiege
             recapKiller = killer; recapKillerHp = killer != null ? Mathf.Max(0, killer.hp) : 0; recapKillerArmor = killer != null ? Mathf.Max(0, killer.armor) : 0; recapDealt = 0;
             if (killer != null && killer != this) foreach (var r in killer.damageLog) if (r.source == this) recapDealt += r.hp + r.armor;
             if (ToonAssets.Available) Food.OnDeath();
-            if (ToonAssets.Available) FoodFx.KillPop(Chest);   // V17：噗——变成一团彩带
+            if (ToonAssets.Available) { HitFeel.Finisher(this, head); Sfx.Play("food_confetti", Chest, 1f, Random.Range(.95f, 1.08f), 1f, 40f); }   // V43：立体收尾（落地时再"噗"成彩带）
             else
             {
                 Fx.Burst(Chest, Vector3.up, Config.TeamColor(team), 60, 5, .1f, 1.1f, -.2f);
@@ -1063,7 +1076,12 @@ namespace NeonSiege
             Fx.Flash(Chest, Config.TeamColor(team), 4f, 6f, .4f);
             if (usingInteract != null) { usingInteract.Release(this); usingInteract = null; }
             cc.enabled = false;
-            if (avatar != null) avatar.Die(killer != null ? (transform.position - killer.transform.position).normalized : -transform.forward);
+            if (avatar != null)
+            {
+                float launch = HitFeel.Force(this, out _, out bool blast, out _); Vector3 src = blast ? lastDamageFrom : killer != null ? killer.transform.position : transform.position + transform.forward;
+                Vector3 away = transform.position - src; away.y = 0; away = away.sqrMagnitude > .01f ? away.normalized : -transform.forward;
+                avatar.Die(away); if (ToonAssets.Available) avatar.Launch(away, launch * Mathf.Lerp(.75f, 1.25f, Mathf.InverseLerp(.4f, 1.4f, HitFeel.Power)), (blast ? 5.2f : 3.1f) + (head ? .9f : 0f));   // V43：按武器力度打飞
+            }
             if (human && viewPivot != null) viewPivot.gameObject.SetActive(false);
             foreach (var kv in damagedBy)
                 if (kv.Key != killer && kv.Key.team != team && Time.time - kv.Value < 6f) kv.Key.stats.assists++;
@@ -1097,9 +1115,9 @@ namespace NeonSiege
             camRoll = Mathf.Lerp(camRoll, rollTarget, Time.deltaTime * 8f);
             camHeight = cam.transform.localPosition.y - ultCamOff.y;
             punchPitch = Mathf.Lerp(punchPitch, 0, Time.deltaTime * 9f); punchYaw = Mathf.Lerp(punchYaw, 0, Time.deltaTime * 9f);
-            Fx.shake = Mathf.MoveTowards(Fx.shake, 0, Time.deltaTime * 1.6f);
+            Fx.shake = Mathf.MoveTowards(Fx.shake, 0, Time.deltaTime * 1.6f); punchRoll *= Mathf.Exp(-11f * Time.deltaTime);
             Vector3 shakeOff = Fx.shake > 0 ? new Vector3(Mathf.PerlinNoise(Time.time * 25, 0) - .5f, Mathf.PerlinNoise(0, Time.time * 25) - .5f, 0) * Fx.shake * 6f * Tune.ShakeScale * CandyFeedback.Bob : Vector3.zero;
-            cam.transform.localRotation = Quaternion.Euler(pitch + punchPitch + shakeOff.y, punchYaw + shakeOff.x, shakeOff.x * .5f + camRoll * CandyFeedback.Bob - lean * 14f);
+            cam.transform.localRotation = Quaternion.Euler(pitch + punchPitch + shakeOff.y, punchYaw + shakeOff.x, shakeOff.x * .5f + camRoll * CandyFeedback.Bob - lean * 14f + Mathf.Clamp(punchRoll, -7f, 7f));
             float baseFov = GameSettings.Fov;
             float targetFov = adsK > 0 ? Mathf.Lerp(baseFov, baseFov / LensZoom, adsK) : Sliding ? baseFov + Tune.SlideFovAdd : sprinting ? baseFov + Tune.SprintFovAdd : baseFov;
             if (Dashing) targetFov = 92f;

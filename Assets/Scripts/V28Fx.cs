@@ -71,9 +71,12 @@ namespace NeonSiege
             var root = new GameObject("V28 枪口火光").transform;
             root.position = pos; root.rotation = Quaternion.LookRotation(fwd.sqrMagnitude > 1e-4f ? fwd : Vector3.forward);
             if (parent != null) root.SetParent(parent, true);
-            var front = Quad(Star, c, s, layer); front.SetParent(root, false); front.localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360));   // 正面看：星
+            bool solid = SugarBits.Ready;   // V43：火舌换成立体尖刺；模型缺失时退回原来的星形片
+            bool hidden = parent != null && Match.I != null && Match.I.player != null && Match.I.player.FoodAim;
+            if (solid && !hidden) { Vector3 fw = root.forward; SugarBits.Rays(pos + fw * s * .15f, -fw, w != null && HitFeel.Of(w).heavy ? 9 : 6, s * 1.25f, .1f, Color.Lerp(c, new Color(1f, .86f, .3f), .45f)); SugarBits.Rays(pos + fw * s * .2f, -fw, 5, s * .7f, .085f, new Color(1f, .97f, .82f)); }
+            else if (!solid) { var front = Quad(Star, c, s, layer); front.SetParent(root, false); front.localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360)); }   // 正面看：星
             var core = Quad(Soft, new Color(1f, 1f, .92f, .9f), s * .45f, layer); core.SetParent(root, false); core.localPosition = Vector3.back * .002f;   // 白色亮芯
-            for (int i = 0; i < 2; i++)   // 侧面看：两条十字交叉的火舌（沿枪管往前喷）
+            for (int i = 0; !solid && i < 2; i++)   // 侧面看：两条十字交叉的火舌（沿枪管往前喷）
             {
                 var side = Quad(Star, c, 1f, layer); side.SetParent(root, false);
                 side.localRotation = Quaternion.AngleAxis(90 * i + Random.Range(-10, 10), Vector3.forward) * Quaternion.Euler(0, 90, 0); side.localPosition = Vector3.forward * s * .55f;   // 长边沿枪管，两片绕枪管交叉
@@ -116,19 +119,16 @@ namespace NeonSiege
         {
             var th = FoodFx.For(w); bool pellet = w != null && w.pellets > 1; float k = pellet ? .6f : 1f;
             RingAt(point, normal, th.splat, th.splatSize * 1.8f * k);
-            Fx.Burst(point, normal, th.splat, pellet ? 4 : 8, 3.2f, .11f * k, .6f, 2.2f, Fx.Smoke);              // 软乎乎的食物碎块
-            Fx.Burst(point, normal, Color.Lerp(th.splat, Color.white, .5f), pellet ? 3 : 7, 5f, .018f, .3f, 1.5f, Fx.Smoke); // 细小飞溅
+            HitFeel.Surface(point, normal, w);   // V43：水花冠 + 立体食物碎块
         }
 
         public static void BodyHit(Vector3 point, Vector3 normal, WeaponSpec w, bool head, bool armor, bool killed)
         {
             var th = FoodFx.For(w); bool pellet = w != null && w.pellets > 1;
-            Fx.Burst(point, normal, th.splat, pellet ? 6 : 14, 4.5f, .09f, .5f, 1.8f, Fx.Smoke);
-            if (armor) Fx.Burst(point, normal, new Color(.25f, .6f, 1f), pellet ? 3 : 8, 6f, .025f, .3f, .8f, Fx.Smoke);   // 打在护甲上：蓝色碎光
             var pop = new GameObject("V28 命中闪").transform; pop.position = point + normal * .05f;
             var cam = Camera.main; if (cam != null) pop.rotation = Quaternion.LookRotation(pop.position - cam.transform.position);
             Color c = head ? new Color(1f, .78f, .1f) : Color.Lerp(th.splat, Color.white, .15f);
-            var q = Quad(Star, c, head ? .55f : pellet ? .18f : .3f, 0); q.SetParent(pop, false); q.localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360));
+            if (!SugarBits.Ready) { var q = Quad(Star, c, head ? .55f : pellet ? .18f : .3f, 0); q.SetParent(pop, false); q.localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360)); }   // V43：平面星片换成立体碎块（HitFeel.Body）
             pop.gameObject.AddComponent<V28Pop>().life = head ? .16f : .09f;
             if (head || killed) RingAt(point, cam != null ? (cam.transform.position - point).normalized : normal, head ? new Color(1f, .78f, .1f) : th.splat, head ? .9f : .7f, .3f);
             Pops++;
@@ -146,7 +146,8 @@ namespace NeonSiege
             c = Fx.Pop(c); if (normal.sqrMagnitude < 1e-4f) normal = Vector3.up; normal.Normalize();
             var pop = new GameObject("V28 技能闪 " + tag).transform; pop.position = at + normal * .06f;
             var cam = Camera.main; pop.rotation = cam != null ? Quaternion.LookRotation(pop.position - cam.transform.position) : Quaternion.LookRotation(-normal);
-            var star = V28Fx.QuadPublic(V28Fx.Star, c, size, 0); star.SetParent(pop, false); star.localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360));
+            if (SugarBits.Ready) SkillSugar.Pop(tag, at, normal, c, size);   // V43：平面星换成这个技能自己的立体碎块
+            else { var star = V28Fx.QuadPublic(V28Fx.Star, c, size, 0); star.SetParent(pop, false); star.localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360)); }
             var core = V28Fx.QuadPublic(V28Fx.Soft, new Color(1f, 1f, .94f, .85f), size * .4f, 0); core.SetParent(pop, false); core.localPosition = Vector3.back * .003f;
             pop.gameObject.AddComponent<V28Pop>().life = .16f;
             if (ring) V28Fx.RingAt(at, normal, c, size * 2.4f, .5f);

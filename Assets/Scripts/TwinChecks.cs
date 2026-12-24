@@ -8,6 +8,7 @@ namespace NeonSiege
 {
     internal static partial class TwinTests
     {
+        static int Stocks() { int n=0; foreach(var i in Interactable.All)if(i is TwinSupply)n++; return n; }   // V44：街头装置不算库存
         static bool At(Vector3 p, out Vector3 hit,float max=.54f)
         {
             bool ok=NavMesh.SamplePosition(p,out var h,max,NavMesh.AllAreas);hit=h.position;
@@ -50,7 +51,7 @@ namespace NeonSiege
                 if(At(f.transform.position,out _) && Physics.Raycast(f.transform.position+Vector3.up*.16f,
                     Vector3.down,out var h,.48f,~0,QueryTriggerInteraction.Ignore) && h.collider.transform.IsChildOf(ward.transform))sp++;
             var separate=IngredientSpot.All.Count==0&&IngredientPickup.Live.Count==0&&DeliveryCrate.Live.Count==0&&
-                Interactable.All.Count==10&&Interactable.All.TrueForAll(s=>s is TwinSupply)&&
+                Stocks()==10&&Interactable.All.TrueForAll(s=>s is TwinSupply || s is ToyUse)&&
                 CamPickup.Live.Count==0 && V24.Wind.sqrMagnitude==0 && Links.Breaches().Count==0 && Links.Frames().Count==0;
             check("M207","出生位置与旧图道具隔离",sp==10&&separate,
                 $"出生 {sp}/10，交互 {Interactable.All.Count}，食材点 {IngredientSpot.All.Count}，掉落 {IngredientPickup.Live.Count}，隔离 {separate}");
@@ -165,7 +166,7 @@ namespace NeonSiege
             check("M218","改道一次，主组走北弯进入钟塔",transfer,$"目标 {TwinOrders.site}，转点 {TwinOrders.changed}，路径 {TwinOrders.PathFor(m.BombCarrier)}");
             m.StartMatch();PauseRoster();
             bool reset=ward.supplies.TrueForAll(a=>!a.empty)&&!TwinSupply.TookSlice(p)&&TwinSupply.Claim(0)==0&&TwinSupply.Claim(1)==0&&!TwinOrders.changed&&
-                !SteamCloud.Suppressed && ward.supplies.Count==10 && Interactable.All.Count==10;
+                !SteamCloud.Suppressed && ward.supplies.Count==10 && Stocks()==10;
             check("M219","重新开局恢复库存与计时",reset,$"刷新 {reset}，交互 {Interactable.All.Count}");
             int modes=0;
             foreach(var mode in new[]{GameMode.FFA,GameMode.Cook,GameMode.Grow,GameMode.Range})
@@ -175,7 +176,7 @@ namespace NeonSiege
                     Interactable.All.TrueForAll(i=>!(i is TwinSupply)) && IngredientSpot.All.Count>0;
                 m.SwitchSession(GameMode.Bomb);yield return null;yield return null;
                 PauseRoster();
-                bool back=ward.NewNav && !m.arena.OldNav && TwinWard.Active && Interactable.All.Count==10&&
+                bool back=ward.NewNav && !m.arena.OldNav && TwinWard.Active && Stocks()==10&&
                     IngredientSpot.All.Count==0&&IngredientPickup.Live.Count==0&&m.fighters.Count==10&&m.player && m.player.human&&
                     Connect(wes,Arena.SiteB,out _);
                 if(old&&back)modes++;
@@ -268,7 +269,7 @@ namespace NeonSiege
                 if(TwinWard.Active && m.stroll && m.stroll.Stop==0 && m.stroll.Place=="草莓西站" &&
                     m.GetComponents<HarbourWalk>().Length==1 && m.phase==Phase.Live && m.ui.Started &&
                     m.player.alive && m.fighters.FindAll(f=>f.gameObject.activeSelf).Count==1 &&
-                    TwinSupply.Seconds==0 && Interactable.All.Count==10)visits++;
+                    TwinSupply.Seconds==0 && Stocks()==10)visits++;
                 m.ui.BackToMenu();
                 for(int k=0;k<3;k++)yield return null;
                 if(!m.stroll && Match.Mode==GameMode.Cook && !TwinWard.Active && m.ui.InMainMenu &&

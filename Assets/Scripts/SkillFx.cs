@@ -307,6 +307,7 @@ namespace NeonSiege
                 born = Time.time;
                 mh = new Material(Shader.Find("Sprites/Default")) { mainTexture = BeamTex, renderQueue = 3099, color = new Color(outline.r, outline.g, outline.b, .5f) };
                 mb = AddMat(BeamTex, new Color(c.r, c.g, c.b, 1f)); mc = AddMat(BeamTex, new Color(1f, 1f, 1f, .9f)); md = AddMat(DiscTex, new Color(c.r, c.g, c.b, 1f));
+                if (Fx.Pastel) foreach (var m in new[] { mb, mc, md }) { m.shader = Shader.Find("Sprites/Default"); m.color = m == mc ? new Color(1f, 1f, 1f, .9f) : c; }   // V43：加色光柱在亮场景里看不见，改成实色
                 halo = Q("外描边", mh); beam = Q("光柱", mb); core = Q("白芯", mc); disc = Q("地面光圈", md); disc.localRotation = Quaternion.Euler(90, 0, 0);
                 LateUpdate();
             }
@@ -357,7 +358,7 @@ namespace NeonSiege
             if (f == null || !Skills.Food) return;
             ParadeBurst.Finale(f,ground);
             LastCast = f.role.ToString(); LastCastAt = Time.time; Casts++;
-            Vector3 at = f.transform.position;
+            Vector3 at = f.transform.position; SkillSugar.Ult(f.role, f, at, ground);   // V43：大招的立体碎块
             switch (f.role)
             {
                 case Role.Falcon:   // 双层汉堡冲撞：身前炸开面包屑 + 芝麻，"啊呜"咬合

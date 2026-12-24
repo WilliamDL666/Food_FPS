@@ -58,12 +58,14 @@ namespace NeonSiege
                 if (d > 4f && Occluded(ear, pos)) { cutoff = Mathf.Min(cutoff, 1000f); volume *= .6f; }
             }
             lp.cutoffFrequency = cutoff;
-            src.pitch = pitch * Random.Range(.95f, 1.05f);
+            src.pitch = tuned ? pitch : pitch * Random.Range(.95f, 1.05f);
             src.volume = volume;
             src.clip = list[Random.Range(0, list.Count)];
             src.Play();
         }
 
+        static bool tuned;
+        public static void Note(string group, Vector3 pos, float volume, float maxDistance) { tuned = true; Play(group, pos, volume, 1f, 1f, maxDistance); tuned = false; }   // V44：木琴不随机变调
         static bool Occluded(Vector3 ear, Vector3 pos)
         {
             foreach (var h in Physics.RaycastAll(ear, pos - ear, Vector3.Distance(ear, pos) - .5f, ~0, QueryTriggerInteraction.Ignore))
@@ -155,7 +157,12 @@ namespace NeonSiege
 
         public static ParticleSystem Burst(Vector3 pos, Vector3 normal, Color color, int count, float speed, float size, float life, float gravity = .6f, Material mat = null)
         {
-            if (mat == null && Pastel) { color = Pop(color); mat = V28Fx.Dot; PastelBursts++; }
+            bool candy = mat == null && Pastel;
+            if (candy)
+            {
+                color = Pop(color); mat = V28Fx.Dot; PastelBursts++;
+                if (count >= 10 && size >= .05f && SugarBits.Ready) { SkillSugar.Scatter(pos, normal, color, count, speed, size, life, gravity); count = Mathf.Max(3, count / 4); }   // V43：大把的平面圆点换成立体糖粒，只留少量圆点垫底
+            }
             var go = new GameObject("burst");
             go.transform.position = pos;
             go.transform.rotation = Quaternion.LookRotation(normal.sqrMagnitude > .01f ? normal : Vector3.up);
@@ -177,6 +184,7 @@ namespace NeonSiege
                       new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(0, 1) });
             col.color = g;
             var r = go.GetComponent<ParticleSystemRenderer>(); r.material = mat != null ? mat : Additive;
+            if (candy) r.maxParticleSize = .045f;   // V43：贴脸的圆点不再糊满屏幕（汽水冲刺）
             ps.Play();
             Object.Destroy(go, life + .3f);
             return ps;
@@ -232,6 +240,7 @@ namespace NeonSiege
 
         public static void Flash(Vector3 pos, Color color, float intensity, float range, float time)
         {
+            if (Pastel) intensity = Mathf.Min(intensity * .35f, 2.4f);   // V43：亮色场景里强光会把整面墙照成纯黄
             var go = new GameObject("flash");
             go.transform.position = pos;
             var l = go.AddComponent<Light>(); l.type = LightType.Point; l.color = color; l.intensity = intensity; l.range = range;
@@ -257,12 +266,16 @@ namespace NeonSiege
 
         public static void Explosion(Vector3 pos, float radius)
         {
-            Burst(pos, Vector3.up, new Color(1f, .5f, .15f), 80, radius * 3.2f, .5f, .7f, .2f);
-            Burst(pos, Vector3.up, new Color(1f, .9f, .6f), 20, radius * 1.4f, 1.6f, .25f, 0f);
+            if (Pastel) HitFeel.Blast(pos, radius);   // V43：立体尖刺 + 云团 + 碎块
+            else
+            {
+                Burst(pos, Vector3.up, new Color(1f, .5f, .15f), 80, radius * 3.2f, .5f, .7f, .2f);
+                Burst(pos, Vector3.up, new Color(1f, .9f, .6f), 20, radius * 1.4f, 1.6f, .25f, 0f);
+            }
             Burst(pos, Vector3.up, ToonAssets.Available ? new Color(1f, .93f, .84f, .55f) : new Color(.18f, .16f, .15f, .7f), 30, radius * 1.1f, 2.2f, 2.2f, -.08f, ToonAssets.Available ? UltFx.SoftMat : Smoke);   // V23 打磨：美食模式不出黑烟（汽水罐爆炸原来一柱黑烟盖住可乐喷泉），换成奶油色
             Sparks(pos, Vector3.up, new Color(1f, .7f, .3f), 40);
             Shockwave(pos, radius * 1.6f, new Color(1f, .6f, .3f));
-            Debris(pos, new Color(.3f, .28f, .26f), 10);
+            if (!Pastel) Debris(pos, new Color(.3f, .28f, .26f), 10);
             Flash(pos + Vector3.up, new Color(1f, .5f, .2f), 10f, radius * 4, .4f);
             Shake(pos, .9f, radius * 6f);
             Sfx.Play("boom", pos, 1f, Random.Range(.92f, 1.05f), 1f, 110f);
@@ -403,8 +416,9 @@ namespace NeonSiege
                 Current = this;
                 bool stop = owner != null && owner.Resolve(h, dir, traveled + h.distance, w);
                 Current = null;
-                if (stop) { End(h.point); return; }
+                if (stop) { if (ToonAssets.Available) StreetBalloons.Sweep(pos, h.point); End(h.point); return; }
             }
+            if (ToonAssets.Available) StreetBalloons.Sweep(pos, pos + dir * step);   // V44：气球没有碰撞体，按线段判
             traveled += step;
             transform.position = pos + dir * step;
             // V13：子弹从玩家耳边擦过时的"嗖"声（只对敌方子弹）

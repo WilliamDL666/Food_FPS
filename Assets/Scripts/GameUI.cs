@@ -347,7 +347,7 @@ namespace NeonSiege
                 {
                     var before=GUI.color;
                     GUI.color=new Color(1,1,1,FoodReticleK(p));
-                    ToyLens.Draw(W,H);
+                    ToyLens.Draw(W,H,p,FoodReticleK(p));
                     if(p.HasCandyLens)ShowLens(W,H,p);
                     GUI.color=before;
                 }
@@ -1494,7 +1494,7 @@ namespace NeonSiege
             float pw = Mathf.Min(820, W - 40), ph = Mathf.Min(Candy.On?1010:846, H - 20), x = (W - pw) / 2, y = (H - ph) / 2;
             PanelBox(new Rect(x, y, pw, ph), 16);
             Text(new Rect(x + 36, y + 18, pw, 50), "设置", With(title, 34, TextAnchor.MiddleLeft), Color.white);
-            float ly = y + 92, lx = x + 40, sx = x + 300, sw = pw - 460;
+            float ly = y + (Candy.On ? 78 : 92), lx = x + 40, sx = x + 300, sw = pw - 460;
             void Row(string label, string value)
             {
                 Text(new Rect(lx, ly, 250, 34), label, With(normal, 19, TextAnchor.MiddleLeft), new Color(.85f, .9f, .95f));
@@ -1546,13 +1546,17 @@ namespace NeonSiege
                     ly+=55;
                     return flag;
                 }
+                Print(new Rect(lx,ly,242,36),"打击力度",20,Candy.Cream,true);   // V43
+                string[] hp={"轻","标准","重"};
+                for(int i=0;i<3;i++)if(Button(new Rect(sx+i*(sw/3f+4),ly,sw/3f-4,39),hp[i],GameSettings.HitPower==i))GameSettings.HitPower=i;
+                ly+=55;
                 GameSettings.Brisk=Choice("玩具回弹","软糖回弹","轻快短促",GameSettings.Brisk);
                 GameSettings.LowMotion=Choice("画面动态","标准","低动态",GameSettings.LowMotion);
                 GameSettings.ClassicStamina=Choice("体力显示","薄荷汽水条","经典弧线",GameSettings.ClassicStamina);
             }
-            Text(new Rect(lx, ly, pw - 80, 26), "画质「低」关闭环境光遮蔽和泛光，阴影距离缩短，适合轻薄本。设置会自动保存。", With(small, 14, TextAnchor.MiddleLeft), new Color(.6f, .65f, .7f));
+            if (!Candy.On) Text(new Rect(lx, ly, pw - 80, 26), "画质「低」适合轻薄本。设置会自动保存。", With(small, 14, TextAnchor.MiddleLeft), new Color(.6f, .65f, .7f));
             if (Button(new Rect(x + 40, y + ph - 76, 220, 52), "恢复默认", false))
-            { GameSettings.Sensitivity = 2f; GameSettings.AdsSensitivity = 1f; GameSettings.Fov = 78f; GameSettings.Volume = .9f; GameSettings.MusicVolume = .7f; GameSettings.Quality = 2; GameSettings.DamageNumbers = true; GameSettings.Tips = true; GameSettings.MinimapRotate = true; GameSettings.IngredientGuide = 0; GameSettings.LowMotion=GameSettings.Brisk=GameSettings.ClassicStamina=false; GameSettings.Apply(); }
+            { GameSettings.Sensitivity = 2f; GameSettings.AdsSensitivity = 1f; GameSettings.Fov = 78f; GameSettings.Volume = .9f; GameSettings.MusicVolume = .7f; GameSettings.Quality = 2; GameSettings.DamageNumbers = true; GameSettings.Tips = true; GameSettings.MinimapRotate = true; GameSettings.IngredientGuide = 0; GameSettings.LowMotion=GameSettings.Brisk=GameSettings.ClassicStamina=false; GameSettings.HitPower=1; GameSettings.Apply(); }
             if (Button(new Rect(x + pw - 300, y + ph - 76, 260, 52), "保存并返回")) { GameSettings.Save(); overlay = returnTo; if (overlay == Overlay.None) ShowCursor(false); }
         }
     }

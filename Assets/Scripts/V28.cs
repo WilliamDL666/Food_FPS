@@ -82,6 +82,9 @@ namespace NeonSiege
             V28Fx.Flash(w, muzzle.position, muzzle.forward, muzzle);   // 第二轮：星形火光
             Vector3 p = muzzle.position, fw = muzzle.forward, up = cam != null ? cam.up : Vector3.up, right = cam != null ? cam.right : Vector3.right;
             Vector3 ej = eject != null ? eject.position : p - fw * .2f;
+            var me = Match.I != null ? Match.I.player : null; if (me != null && me.FoodAim) return;   // V43：开镜时枪模收起，枪口碎块也不画，免得飘进镜头
+            HitFeel.Muzzle(w, p, fw, ej, right, up);   // V43：立体云团 + 抛出一粒食物；下面只留番茄酱和蒸汽两种液态效果
+            if (w.id != "P-9" && w.id != "FS-12") return;
             switch (w.id)
             {
                 case "AR-9":   // 爆米花从枪口蹦出来 + 右边弹出玉米壳

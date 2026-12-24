@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace NeonSiege
@@ -39,8 +40,56 @@ namespace NeonSiege
             }
             t.SetPixels32(pixels);t.Apply(false,true);return t;
         }
-        public static void Draw(float w,float h)
+        // ---------------- V43：每把枪一个立体食物镜框（Tools/blender_lens_v43.py，贴图边长 = 2.2 个半径）+ 玻璃反光 + 开镜 / 开火 / 变倍动画
+        static readonly Dictionary<string,Texture2D> frames=new Dictionary<string,Texture2D>();
+        static Texture2D glass,hole; static int seenLens=1; static float turnedAt=-9; static Fighter seen;
+        public static Texture2D Frame(string id)
         {
+            if(!frames.TryGetValue(id,out var t)){t=Resources.Load<Texture2D>(ToyStreet.Path+"Lens_"+id.Replace("-",""));frames[id]=t;}
+            return t;
+        }
+        public static float Kick(Fighter p)=>CandyFeedback.Calm?0:Mathf.Exp(-Mathf.Max(0,Time.time-p.lastShotAt)*15f)*(HitFeel.Of(p.W).heavy?.055f:.018f)*Mathf.Min(1.2f,HitFeel.Power);
+        static void Bake()
+        {
+            const int n=512; var g=new Color32[n*n]; var m=new Color32[n*n];
+            for(int y=0;y<n;y++)for(int x=0;x<n;x++)
+            {
+                float u=(x+.5f)/n*2-1,v=(y+.5f)/n*2-1,r=Mathf.Sqrt(u*u+v*v),a=Mathf.Atan2(v,u)*Mathf.Rad2Deg;
+                float Arc(float mid,float half,float r0,float w)=>Mathf.Clamp01((half-Mathf.Abs(Mathf.DeltaAngle(a,mid)))/14f)*Mathf.Clamp01(1-Mathf.Abs(r-r0)/w);
+                float shine=Mathf.Max(Arc(135,34,.79f,.045f)*.5f,Mathf.Max(Arc(118,9,.71f,.028f)*.42f,Arc(-45,24,.81f,.022f)*.3f));
+                g[y*n+x]=new Color(1,1,1,shine);
+                float rim=Mathf.Clamp01((r-.68f)/.26f); Color s=Shade; s.a=r>.945f?Shade.a:rim*rim*.42f; m[y*n+x]=s;
+            }
+            glass=new Texture2D(n,n,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp,name="镜片反光"}; glass.SetPixels32(g); glass.Apply(false,true);
+            hole=new Texture2D(n,n,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp,name="镜外暗角"}; hole.SetPixels32(m); hole.Apply(false,true);
+        }
+        // full = 倍镜（镜外压暗）；否则只有一圈小镜框，不挡视野。只画在屏幕正中，中心永远等于弹道方向
+        public static bool Frame(float w,float h,Fighter p,float k,bool full)
+        {
+            var tex=p!=null?Frame(p.W.id):null; if(tex==null)return false;
+            if(glass==null)Bake();
+            if(seen!=p){seen=p;seenLens=p.LensIndex;}
+            if(seenLens!=p.LensIndex){seenLens=p.LensIndex;turnedAt=Time.time;}
+            bool calm=CandyFeedback.Calm; float ease=1-(1-k)*(1-k), turn=calm?0:Mathf.Exp(-(Time.time-turnedAt)*9f);
+            float d=Bounds(w,h).width*(full?1f:.56f)*(calm?1f:Mathf.Lerp(1.22f,1f,ease)*(1+turn*.07f))*(1+Kick(p));
+            var r=new Rect((w-d)*.5f,(h-d)*.5f,d,d); var old=GUI.color; var mx=GUI.matrix; var mid=new Vector2(w*.5f,h*.5f);
+            if(full)
+            {
+                GUI.color=Shade*old; const float o=.4f;
+                GUI.DrawTexture(new Rect(0,0,r.x+o,h),Texture2D.whiteTexture); GUI.DrawTexture(new Rect(r.xMax-o,0,w-r.xMax+o,h),Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(r.x+o,0,d-2*o,r.y+o),Texture2D.whiteTexture); GUI.DrawTexture(new Rect(r.x+o,r.yMax-o,d-2*o,h-r.yMax+o),Texture2D.whiteTexture);
+                GUI.color=old; GUI.DrawTexture(r,hole);
+            }
+            GUI.color=old;
+            if(!calm)GUIUtility.RotateAroundPivot(Mathf.Clamp(Mathf.DeltaAngle(0,p.yaw*.35f),-180,180),mid);   // 转头时反光在镜片上滑动
+            GUI.DrawTexture(r,glass); GUI.matrix=mx;
+            if(!calm)GUIUtility.RotateAroundPivot(-26f*(1-ease)+turn*90f,mid);
+            float b=d*1.1f; GUI.DrawTexture(new Rect((w-b)*.5f,(h-b)*.5f,b,b),tex); GUI.matrix=mx;
+            GUI.color=old; return true;
+        }
+        public static void Draw(float w,float h,Fighter p=null,float k=1)
+        {
+            if(Frame(w,h,p,k,true))return;
             if(!overlay)overlay=Create();
             var r=Bounds(w,h);
             // 遮片和镜框在非整数 UI 缩放下共享像素边界。

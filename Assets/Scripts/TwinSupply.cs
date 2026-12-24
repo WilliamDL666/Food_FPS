@@ -149,7 +149,7 @@ namespace NeonSiege
             seen[f.team]=empty=true;item.gameObject.SetActive(false);
             if(pack)BeginPack(f);
             Sfx.Play(Cake?"food_boba":"food_popcorn",Anchor,.72f,1.22f,1,14);
-            Fx.Burst(Anchor,Vector3.up,Cake?Candy.Berry:Candy.Mint,10,1.6f,.051f,.4f,-.5f);
+            ToyFx.Take(Anchor,kind,Cake);
             if(Match.I.autoplay)Debug.Log($"NEON_TWIN_TAKE r={Match.I.round} time={Elapsed:0.0} team={f.team} slot={f.slot} point={point} kind={kind} box={(pack?1:0)}");
         }
         // 在盘子上完成一次合盖。四个盘子复用各自的盒子，不创建碰撞体或额外库存。

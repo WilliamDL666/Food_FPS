@@ -5,7 +5,7 @@ namespace NeonSiege
 {
     // Third-person body: Quaternius humanoid model + Kenney idle/run/jump clips (retargeted),
     // with IK for the rifle hold, aim look-at and a foot-IK crouch.
-    public class FighterAvatar : MonoBehaviour
+    public partial class FighterAvatar : MonoBehaviour
     {
         // V22：第一人称手臂着色。FPArm_Sleeve / FPArm_Skin = 队伍色（和豆子身体同一个 Lerp），FPArm_Cuff = 英雄色；手套 / 缝线保持原色。
         public static readonly Color FPArmsUnset = new Color(-1, -1, -1);
@@ -349,6 +349,7 @@ namespace NeonSiege
             if (deathT >= 0)
             {
                 deathT += Time.deltaTime;
+                if (launched && !vanished) { if (StepLaunch(Time.deltaTime)) Vanish(); return; }   // V43：打飞 → 弹一下 → 噗
                 if (deathT > .7f && !vanished) Vanish();   // V18：阵亡后"噗"地消失，留下一个盘子
                 return;
             }
@@ -377,8 +378,10 @@ namespace NeonSiege
             else if (owner.crouching || owner.Prone) clipPlayer.Play("Duck", .2f);
             else clipPlayer.Play("Idle_Shoot", .15f, firing ? 1f : .0001f);   // combat-ready: rifle up, frozen on the aim pose unless firing
             bool oldProne = owner.Prone && !proneClip;   // 旧模型没有 Prone 动作时才用 V20 的"前倾 72°"
-            body.localRotation = Quaternion.Slerp(body.localRotation, Quaternion.Euler(oldProne ? 72f : -flinch * 8f, 0, flinch * 4f), Time.deltaTime * 10f);
-            body.localPosition = Vector3.Lerp(body.localPosition, oldProne ? new Vector3(0, .25f, -.55f) : Vector3.zero, Time.deltaTime * 10f);
+            leanRot = Quaternion.Slerp(leanRot, Quaternion.Euler(oldProne ? 72f : 0f, 0, 0), Time.deltaTime * 10f);
+            leanPos = Vector3.Lerp(leanPos, oldProne ? new Vector3(0, .25f, -.55f) : Vector3.zero, Time.deltaTime * 10f);
+            StepKnock(Time.deltaTime);   // V43：受击按方向后仰
+            body.localRotation = KnockRot * leanRot; body.localPosition = leanPos + KnockPos;
             if (toonScale > 0)
             {
                 float squash=CandyFeedback.Calm?0:CandyFeedback.Bounce(Time.time-candyFlinchAt,GameSettings.Brisk);
@@ -508,7 +511,7 @@ namespace NeonSiege
 
         public void Die(Vector3 away)
         {
-            deathT = 0; deathStart = body.localRotation;
+            launched = false; deathT = 0; deathStart = body.localRotation;
             if (toon && clipPlayer != null) { clipPlayer.Play("Death", .08f, 1f, true); return; }
             if (fpsRig && clipPlayer != null)
             {
@@ -526,11 +529,12 @@ namespace NeonSiege
         {
             vanished = true; hiddenOnDeath.Clear();
             foreach (var r in body.GetComponentsInChildren<Renderer>()) if (r.enabled) { r.enabled = false; hiddenOnDeath.Add(r); }
-            FoodFx.KillPop(owner.transform.position + Vector3.up * .6f);
+            Vector3 last = owner.transform.position + (launched ? fly : Vector3.zero);   // V43：在落点消失
+            FoodFx.KillPop(last + Vector3.up * .6f);
             var pf = Resources.Load<GameObject>("Toon/Kitchen/Plate");
-            if (pf != null) { plate = Instantiate(pf); foreach (var c in plate.GetComponentsInChildren<Collider>()) Destroy(c); plate.transform.position = Skills.GroundAt(owner.transform.position) + Vector3.up * .02f; plate.transform.localScale = Vector3.one * 1.4f; }
+            if (pf != null) { plate = Instantiate(pf); foreach (var c in plate.GetComponentsInChildren<Collider>()) Destroy(c); plate.transform.position = Skills.GroundAt(last) + Vector3.up * .02f; plate.transform.localScale = Vector3.one * 1.4f; }
             else plate = new GameObject("盘子");
-            plate.transform.position = Skills.GroundAt(owner.transform.position) + Vector3.up * .02f;
+            plate.transform.position = Skills.GroundAt(last) + Vector3.up * .02f;
             var dishHost = new GameObject("一盘菜"); dishHost.transform.SetParent(plate.transform, false); dishHost.transform.localScale = Vector3.one / Mathf.Max(.01f, plate.transform.localScale.x);
             dishHost.AddComponent<EatenDish>().Init(owner.role);   // V24：变成一盘对应帽子的菜，3 s 后被"吃掉"
             Destroy(plate, 4.6f);
@@ -540,7 +544,7 @@ namespace NeonSiege
         {
             if (vanished) { foreach (var r in hiddenOnDeath) if (r != null) r.enabled = true; hiddenOnDeath.Clear(); vanished = false; }
             if (plate != null) Destroy(plate);
-            deathT = -1; body.localRotation = Quaternion.identity; body.localPosition = Vector3.zero;
+            deathT = -1; body.localRotation = Quaternion.identity; body.localPosition = Vector3.zero; ResetKnock();
             if (toonScale > 0) transform.localScale = Vector3.one * toonScale;
             if (anim != null) anim.speed = 1f;
             if (clipPlayer != null) clipPlayer.Play(fpsRig || toon ? "Idle" : "Idle_Gun", .01f, 1f, true);

@@ -985,41 +985,53 @@ namespace NeonSiege
         public static Texture2D Reticle(string id)
         {
             if (reticles.TryGetValue(id, out var t)) return t;
-            const int N = 256; var px = new Color[N * N]; float c = N / 2f;
-            System.Func<float, float, float, float> ring = (r, R0, w) => Mathf.Clamp01(1f - Mathf.Abs(r - R0) / w);
+            // V43：按"到图形边缘的距离"画，奶油色主体 + 深莓色描边，亮背景 / 暗背景都清楚
+            const int N = 512; var px = new Color[N * N]; float c = N / 2f; bool scope = id == "DMR-3" || id == "BR-5";
+            Color ink = new Color(.2f, .03f, .14f);
             for (int y = 0; y < N; y++)
                 for (int x = 0; x < N; x++)
                 {
-                    float dx = x - c, dy = y - c, r = Mathf.Sqrt(dx * dx + dy * dy) / c, a = Mathf.Atan2(dy, dx); float v = 0;
+                    float u = (x + .5f - c) / c, v = (y + .5f - c) / c, r = Mathf.Sqrt(u * u + v * v), a = Mathf.Atan2(v, u), d;
+                    float hi = Mathf.Max(Mathf.Abs(u), Mathf.Abs(v)), lo = Mathf.Min(Mathf.Abs(u), Mathf.Abs(v));
+                    float Bar(float r0, float r1, float w) { float m = Mathf.Clamp(hi, r0, r1); return Mathf.Sqrt((hi - m) * (hi - m) + lo * lo) - w; }              // 十字四根圆头短杠
+                    float Arcs(float R0, float w, int n, float fill, float turn = 0) { float s = Mathf.PI * 2 / n, q = Mathf.Repeat(a + turn, s) - s / 2, e = Mathf.Clamp(q, -s * fill / 2, s * fill / 2) - q; float ox = r * Mathf.Cos(e) - R0, oy = r * Mathf.Sin(e); return Mathf.Sqrt(ox * ox + oy * oy) - w; }   // n 段圆弧
+                    d = r - (scope ? .009f : .032f);   // 中心点
                     switch (id)
                     {
-                        case "SMG-7": v = Mathf.Max(ring(r, .34f, .05f), ring(r, .2f, .03f)); break;                                            // 吸管口双环
-                        case "AR-9": for (int k = 0; k < 6; k++) { float ka = k * Mathf.PI / 3; v = Mathf.Max(v, Mathf.Clamp01(1f - (new Vector2(dx, dy) / c - new Vector2(Mathf.Cos(ka), Mathf.Sin(ka)) * .33f).magnitude / .06f)); } break;   // 爆米花散布圈
-                        case "LMG-2": v = Mathf.Max(ring(r, .42f, .04f), ring(r, .32f, .02f)); break;                                          // 寿司盘
-                        case "FS-12": v = Mathf.Max(ring(r, .44f, .03f), Mathf.Abs(dx) < 2 && r < .44f || Mathf.Abs(dy) < 2 && r < .44f ? .5f : 0); break;   // 蒸笼格
-                        case "BR-5": { float star = .3f + .06f * Mathf.Cos(a * 6); v = ring(r, star, .03f); break; }                            // 裱花嘴星形
-                        default: v = ring(r, .26f, .04f); break;                                                                                   // 番茄酱瓶口
+                        case "SMG-7": d = Mathf.Min(d, Arcs(.36f, .026f, 4, .74f)); break;                                        // 杯口
+                        case "AR-9": d = Mathf.Min(d, Bar(.2f, .36f, .024f)); break;                                              // 四短杠
+                        case "LMG-2": d = Mathf.Min(d, Mathf.Min(Arcs(.46f, .024f, 3, .72f, Mathf.PI / 6), Bar(.46f, .56f, .02f))); break;   // 转盘
+                        case "FS-12": d = Mathf.Min(d, Arcs(.56f, .03f, 8, .6f)); break;                                          // 蒸笼边：散布圈
+                        case "BR-5": d = Mathf.Min(d, Mathf.Min(Mathf.Abs(r - (.085f + .014f * Mathf.Cos(a * 6))) - .0045f, Bar(.16f, .3f, .0045f))); break;   // 裱花嘴星 + 短十字
+                        case "DMR-3": d = Mathf.Min(d, Mathf.Min(Bar(.06f, .5f, .0032f), Bar(.56f, .8f, .0085f)));                 // 细十字，外段加粗
+                            for (int k = 1; k <= 4; k++) d = Mathf.Min(d, new Vector2(hi - .1f * k, lo).magnitude - .0095f); break;   // 糖珠刻度
+                        default: d = Mathf.Min(d, Arcs(.3f, .028f, 3, .62f, Mathf.PI / 6)); break;                                // 番茄酱瓶口
                     }
-                    if (r < .03f) v = 1;
-                    px[y * N + x] = new Color(1, 1, 1, v);
+                    float line = scope ? .0065f : .026f, soft = 1.6f / c, body = Mathf.Clamp01(.5f - d / soft), all = Mathf.Clamp01(.5f - (d - line) / soft);
+                    var co = Color.Lerp(ink, Color.white, body); co.a = all * (body > .5f ? 1f : .82f); px[y * N + x] = co;
                 }
             t = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp }; t.SetPixels(px); t.Apply(); reticles[id] = t; return t;
         }
 
+        static Color Mark(Fighter p, float alpha)   // 平时奶油白；命中一下变色：身体粉、爆头 / 收尾金
+        {
+            float hit = Mathf.Clamp01((p.hitMarkerUntil - Time.time) / .18f); Color c = p.hitMarkerHead || p.hitMarkerKill ? HitFeel.Gold : HitFeel.Berry;
+            c = Color.Lerp(new Color(1f, .97f, .88f), c, hit); c.a = alpha; return c;
+        }
         public static void DrawReticle(float W, float H, Fighter p, float alpha = 1f)
         {
             Styles();
-            var th = FoodFx.For(p.W); float cx = W / 2, cy = H / 2;
+            float cx = W / 2, cy = H / 2;
             var oc0 = GUI.color; GUI.color = new Color(1, 1, 1, alpha);
             if (p.W.sight == "scope")
             {
-                // V36 的柠檬镜框先于 GameUI 的计分、状态栏绘制。
-                GUI.color = oc0;
+                // V36 的镜框先于 GameUI 的计分、状态栏绘制；V43：这里只补十字刻度
+                float d = ToyLens.Bounds(W, H).width * (1 + ToyLens.Kick(p) * .5f); GUI.color = Mark(p, alpha); GUI.DrawTexture(new Rect(cx - d / 2, cy - d / 2, d, d), Reticle(p.W.id)); GUI.color = oc0;
                 return;
             }
-            float size = 150;
-            GUI.color = new Color(0, 0, 0, .45f * alpha); GUI.DrawTexture(new Rect(cx - size / 2 + 2, cy - size / 2 + 2, size, size), Reticle(p.W.id));
-            GUI.color = new Color(th.splat.r * .6f + .4f, th.splat.g * .6f + .4f, th.splat.b * .6f + .4f, .95f * alpha); GUI.DrawTexture(new Rect(cx - size / 2, cy - size / 2, size, size), Reticle(p.W.id)); GUI.color = oc0;
+            ToyLens.Frame(W, H, p, alpha, false);   // V43：这把枪自己的食物镜框
+            float size = 150 * (1 + ToyLens.Kick(p) * 4f + Mathf.Clamp01(1 - (Time.time - p.hitPunchAt) / .13f) * .16f);   // 开火张开、命中弹一下
+            GUI.color = Mark(p, alpha); GUI.DrawTexture(new Rect(cx - size / 2, cy - size / 2, size, size), Reticle(p.W.id)); GUI.color = oc0;
         }
         // ---- 今日菜单（结算称号）
         public static void DrawTitles(float W, float H)

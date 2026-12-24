@@ -39,6 +39,18 @@ namespace NeonSiege
                 Debug.Log($"NEON_TWINS_DONE passed={passed} failed={failed}");
                 Application.Quit(failed==0?0:1);
             }
+            else if (mode == "tests" && System.Environment.CommandLine.Contains("-neonFeelOnly"))   // V43：只跑打击感
+            {
+                ForceLive(); yield return new WaitForSeconds(.5f);
+                yield return HitFeelTests.Run(Check, Place);
+                Debug.Log($"NEON_FEEL_DONE passed={passed} failed={failed}"); Application.Quit(failed == 0 ? 0 : 1);
+            }
+            else if (mode == "tests" && System.Environment.CommandLine.Contains("-neonToysOnly"))   // V44：只跑街头装置
+            {
+                ForceLive(); yield return new WaitForSeconds(.5f);
+                yield return ToyTests.Run(Check, Place);
+                Debug.Log($"NEON_TOYS_DONE passed={passed} failed={failed}"); Application.Quit(failed == 0 ? 0 : 1);
+            }
             else if (mode == "tests") yield return Tests();
             else if (mode == "match") yield return MatchRun();
             else if (mode == "shots") { gameObject.AddComponent<HudCaptureBegin>(); gameObject.AddComponent<HudCaptureEnd>(); yield return Shots(); }
@@ -749,7 +761,9 @@ namespace NeonSiege
             yield return CrossroadsTests.Run(Check,Place);
             yield return V31Tests.RunTutorial(Check);
             yield return m.ui.VerifyModeSwitches(Check);
+            yield return HitFeelTests.Run(Check, Place);   // V43 打击感（M233–M239）
             yield return TwinTests.CheckWard(Check,Place);
+            yield return ToyTests.Run(Check, Place);   // V44 街头装置（M242–M251）
 
             report.AppendLine();
             report.AppendLine("合计：" + passed + " 项通过，" + failed + " 项未通过。");
@@ -1170,6 +1184,21 @@ namespace NeonSiege
                     }
                     yield return null;
                 }
+            }
+            if (System.Environment.CommandLine.Contains("-neonLensShots") || System.Environment.CommandLine.Contains("-neonSkillShots"))   // V43：瞄准镜 / 技能大招
+            {
+                yield return HitFeelTests.SkillShots(dir, Grab, Place);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
+            if (System.Environment.CommandLine.Contains("-neonFeelShots"))   // V43：命中 / 爆头 / 破甲 / 击杀 / 爆炸 / 近战（800–810）
+            {
+                yield return HitFeelTests.Shots(dir, Grab, Place);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
+            }
+            if (System.Environment.CommandLine.Contains("-neonToyShots"))   // V44：街头装置（850–879）
+            {
+                yield return ToyTests.Shots(dir, Grab, Place);
+                Debug.Log("NEON_SHOTS_DONE " + dir); Application.Quit(0); yield break;
             }
             if (System.Environment.CommandLine.Contains("-neonTwinShots"))
             {
